@@ -9,16 +9,18 @@ typedef enum
 {
     SPIRALDRIVE_OPERATION_SEEK = 1,
     /* after draining a full stopped buffer, report CHECK CONDITION once; the next READ starts a new stream */
-    SPIRALDRIVE_OPERATION_READ = 2
+    SPIRALDRIVE_OPERATION_READ = 2,
+    /* returns after the TOC is rebuilt, GOOD without data or CHECK CONDITION when the HD session is absent */
+    SPIRALDRIVE_OPERATION_DREAMCAST = 3
 } SpiralDriveOperation;
 
 typedef struct
 {
     u8 operation_code;
     u8 operation;
-    /* READ stall timeout; ignored by SEEK */
+    /* READ stall timeout; ignored by SEEK, zero for DREAMCAST */
     u16 timeout_ms;
-    /* raw controller displacement in -32767..32767 for SEEK, positive frame count for READ */
+    /* raw controller displacement in -32767..32767 for SEEK, positive frame count for READ, 1 to enable or 0 to disable for DREAMCAST */
     s32 value;
     u32 reserved;
 } SpiralDriveCDB;

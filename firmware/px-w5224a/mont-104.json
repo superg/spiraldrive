@@ -1,7 +1,7 @@
 {
   "sha1": "cd98da11b08065abdd61047883a0124c2b4dfb38",
   "revision": "G104",
-  "comment": "PX-W5224A MONT 1.04 SpiralDrive C4 raw capture and movement",
+  "comment": "PX-W5224A MONT 1.04 SpiralDrive with C4 raw capture and the DREAMCAST two-session TOC",
   "payload": {
     "hex": "../../build/px-w5224a/spiraldrive/payload/c4.hex",
     "map": "../../build/px-w5224a/spiraldrive/payload/c4.map"
@@ -24,6 +24,36 @@
       "symbol": "process_c4_read_event",
       "size": 3,
       "comment": "Route the controller read event through the C4 capture handler"
+    },
+    {
+      "offset": "0x3a5f1",
+      "value": "8a",
+      "comment": "Acquire the GD-ROM HD area as session 2 during a C4 DREAMCAST enable"
+    },
+    {
+      "offset": "0x3a5f2",
+      "symbol": "hd_session_two",
+      "size": 3
+    },
+    {
+      "offset": "0x3091c",
+      "value": "8a",
+      "comment": "Move outward to the start of the HD area after homing while the HD radial model is loaded"
+    },
+    {
+      "offset": "0x3091d",
+      "symbol": "hd_home_offset",
+      "size": 3
+    },
+    {
+      "offset": "0x48705",
+      "value": "8a",
+      "comment": "With DREAMCAST enabled, change area by target and replace track jumps with sled steps and forward play in the HD area"
+    },
+    {
+      "offset": "0x48706",
+      "symbol": "hd_issue_move",
+      "size": 3
     }
   ]
 }

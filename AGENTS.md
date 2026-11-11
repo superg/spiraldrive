@@ -32,6 +32,9 @@ The separate Ponytail section below preserves the complete [upstream AGENTS.md](
 - Keep firmware patch JSON static, including literal HEX/map paths resolved relative to the JSON file and the custom inquiry text.
 - Use `value` for literal patch bytes, or `symbol` with an explicit byte `size` for a linker-map address. The required SHA-1 identifies the original image.
 - Fix drive compatibility in firmware. Preserve existing Redumper behavior and leave tools unchanged unless the user explicitly requests tool changes.
+- For GD-ROM HD dumping, validate initial positioning followed by sequential D8 reads. Large random seeks are not an acceptance requirement.
+- Keep the total stock-firmware patch for a feature minimal, counting the parts kept from earlier prototypes.
+- Optional firmware features such as DREAMCAST must leave behavior exactly like stock while they are not enabled.
 
 ## Writing style
 

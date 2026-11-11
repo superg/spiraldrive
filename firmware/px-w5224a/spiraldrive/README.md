@@ -1,7 +1,20 @@
 # SpiralDrive PX-W5224A
 
-Custom PX-W5224A firmware based on stock MONT 1.04, adding C4 raw capture and
-movement commands. The Keil C251 build produces `payload/c4.hex` and `payload/c4.map`.
+Custom PX-W5224A firmware based on stock MONT 1.04, adding the C4 raw capture,
+movement and DREAMCAST commands. Until DREAMCAST is enabled, disc recognition,
+positioning and reading are stock.
+
+C4 DREAMCAST enable reruns stock disc recognition and adds the GD-ROM HD area
+as session 2, so the TOC lists both areas and D8 reads reach either one. With
+it enabled, targets from absolute frame 42000 belong to the HD area and lower
+ones to the SD area. A read in the other area first runs the stock recovery
+home and controller restart. The HD area uses a fixed radial model whose home
+lies 550 sled steps outward. Controller track jumps overrun there, so
+positioning steps the sled to a point before the target and plays forward.
+C4 DREAMCAST disable reruns stock recognition and returns to the one-session
+TOC. A disc change or drive reset also ends the enabled state.
+
+The Keil C251 build produces `payload/c4.hex` and `payload/c4.map`.
 The Rust `fwpatch-plextor` tool packages them using the static
 [mont-104.json](../mont-104.json) definition, which owns the `G104` revision,
 inquiry text, input paths, and stock-firmware patches.
@@ -21,3 +34,14 @@ through `SPIRALDRIVE_ORIGINAL_FIRMWARE`.
 The default build compiles the payload and Rust patcher, then writes
 `build/px-w5224a/spiraldrive/MONT_104_patched.bin`. The JSON paths are relative to
 the definition file. Update them when changing the payload output directory.
+
+The DREAMCAST CDB is `c4 03 00 00 00 00 00 VV 00 00 00 00` without a data
+phase, where `VV` is `01` to enable and `00` to disable. The command returns
+after the TOC is rebuilt, about 20 s for enable and 10 s for disable. Enable
+makes up to three attempts and returns CHECK CONDITION 03/57/00 with the stock
+one-session TOC when no HD session is found. Enable can be repeated.
+
+For a GD-ROM, enable DREAMCAST, dump both sessions with D8 at `--speed=4`, then
+disable. The HD session starts at LBA 45000 with track 3. The first HD pregap
+sector that reads is about LBA 44866. Use a drive database entry for PX-W5224A
+G104 or the existing Plextor/D8 configuration overrides.

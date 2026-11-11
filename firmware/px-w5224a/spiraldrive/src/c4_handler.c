@@ -1,6 +1,7 @@
 #include "c4_handler.h"
 #include "c4_media_coroutine.h"
 #include "c4_sense.h"
+#include "dreamcast.h"
 #include "firmware_memory_map.h"
 #include "firmware_timing.h"
 #include "raw_capture.h"
@@ -205,6 +206,18 @@ void handle_scsi_opcode_c4(void) reentrant
             return;
         }
         firmware_read_command_active = 0;
+    }
+    else if(cdb->operation == SPIRALDRIVE_OPERATION_DREAMCAST)
+    {
+        if(cdb->timeout_ms != 0 || (cdb->value != 0 && cdb->value != 1))
+        {
+            fail(SPIRALDRIVE_SENSE_ILLEGAL_REQUEST, SPIRALDRIVE_ASC_INVALID_FIELD_IN_CDB);
+            return;
+        }
+
+        stop_capture();
+        call_stock_no_sense();
+        spiraldrive_run_dreamcast((u8)cdb->value);
     }
     /* reject unexpected operations */
     else
