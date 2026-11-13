@@ -43,6 +43,16 @@ main-payload addresses.
 Other low external-RAM addresses used explicitly by firmware remain fixed
 runtime-state contracts and are not allocated by L251.
 
+Coroutine stack pointers are four dwords at `RAM:001160`, with stacks based at
+`RAM:000300`, `000500`, `000700` and `000900` and return addresses stored high
+byte first for ECALL. Of the unused RAM at `RAM:0016a0..0017ff`, only
+`RAM:0016c0..0016ff` survives disc recognition, and the rest is filled with
+`0xff`. Vendor F5 reads of `RAM:001800..001fff` return zeros and reads from
+`RAM:002000` return `0x2b`, so data meant for F5 readback stays below
+`RAM:001800`. Controller-buffer offset N is CPU-addressable at
+`RAM:(0x100000 + N)`. Firmware forms the alias by adding `0x10` to the high
+word of a controller offset.
+
 ## Capacity accounting
 
 The O5/SIZE baseline with the selected C251 runtime currently uses:

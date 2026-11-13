@@ -115,6 +115,15 @@ launcher automatically, including a 90-second job-scoped uVision watchdog for
 the targets' default 60-second runner limit. Prefix only direct `simulator.py`
 or `run_all.py` invocations as shown above.
 
+Treat missing debugger artifacts as an invalid simulator run, restart an idle
+Wine server inside `xvfb-run`, and never record the result as firmware
+behavior. The S251 debugger `SP` is eight bits wide, so set and capture `DR60`
+for the full SPX. Direct C251 coroutine launches need an initial stack such as
+`SP=0x40` so return addresses do not overwrite bit-addressable RAM at
+`I:0x20..0x2f`. Near-RET dependency shims jump to a verified RET site instead
+of writing a RET at entry+4. Resolve linked-image stop PCs through that image's
+map and listing.
+
 The smoke probe also records S251's known inability to expose LC898095
 high-HDATA writes such as `RAM:2ba5d8`. Direct differential cases relocate
 those operands into S251's modeled window and patch stock and reconstructed

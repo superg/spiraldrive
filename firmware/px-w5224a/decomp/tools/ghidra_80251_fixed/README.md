@@ -116,3 +116,17 @@ memory layout, function/coverage metrics, tags, checksum, runtime overlays,
 loader instructions, and interrupt routing. Both scripts are read-only and are
 run by `tools/validate_canonical_ghidra_project.sh` against a working or stored
 project.
+
+## Known issues
+
+The register-destination word form `MOV WRj,@WRi+dis16` (opcode `0x49`)
+still displays its two registers reversed. Keil A251 4.69 and S251 encode
+`49 f3 00 06` as `MOV WR30,@WR6+6`, with the destination in bits 7:4 and the
+base in bits 3:0, while this language renders `49 63 0f db` as
+`MOV WR6,@WR12+0xfdb`. Decode this form from its operand nibbles until the
+language is fixed. Opcode `0x1a` is displayed as MOVZ although its P-code
+sign-extends. A251 names it MOVS, for example `1a 01` is `MOVS WR0,R1`.
+
+The language computes `@WRj+dis16` as zero-extended WRj plus displacement, so
+the effective address can cross `RAM:00ffff`. An explicit WRj increment wraps
+at 16 bits. Import firmware images with `srcMode=1`.

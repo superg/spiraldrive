@@ -209,6 +209,19 @@ checksummed image and tested only with an independently verified recovery path
 and explicit authorization. Even if main/subchannel data is restored, static
 analysis cannot prove that the ASIC supplies useful lead-in C2 bytes.
 
+## GD-ROM HD area
+
+Sega GD-ROM Format Specification 1.32, figure 2-1, places the SD program at
+25.0..27.89 mm, the SD lead-out to 28.90 mm, the logo area at 28.95..30.95 mm
+with absolute time 05:34:41..08:37:65, the HD lead-in at 31.00..31.50 mm, and
+the HD program from 31.50 mm at 10:00:00 to at most 58.00 mm. HD v * pitch is
+1.104 mm^2/s against 2.0 for SD.
+
+HD lead-in Q has TNO 0 and a running time whose minute reads as binary 150 or
+151 at `RAM:001241..001243`, ending at 151:28:74 before absolute 10:00:00.
+Frames to the program start are (151 - minute) * 4500 + 2175 - second * 75 -
+frame. The logo band reports TNO AA with SD lead-out absolute times.
+
 ## Reconstruction implications
 
 Preserve these concepts independently in C:

@@ -39,6 +39,3 @@ hardware questions.
 Generated CSV, pseudocode, call-graph, and inventory views are not retained in
 this repository. Export them from the canonical programs into an explicit
 temporary or build directory and discard or regenerate them as needed.
-
-`agent-memory/` is maintained separately for agent continuity and is not part
-of the technical handoff set described here.
