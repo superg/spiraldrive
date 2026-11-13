@@ -9,10 +9,11 @@
 #define SPIRALDRIVE_DREAMCAST_HD_BOUNDARY 45000
 #define SPIRALDRIVE_DREAMCAST_ATTEMPTS 3
 #define SPIRALDRIVE_DREAMCAST_READY_TICKS (5000000 / FIRMWARE_TIMER_TICK_US)
-/* a further attempt starts only within the first minute, a single recognition is cancelled after 50 s */
-#define SPIRALDRIVE_DREAMCAST_RETRY_TICKS (60000000 / FIRMWARE_TIMER_TICK_US)
-#define SPIRALDRIVE_DREAMCAST_CANCEL_TICKS (50000000 / FIRMWARE_TIMER_TICK_US)
-#define SPIRALDRIVE_DREAMCAST_LIMIT_TICKS (60000000 / FIRMWARE_TIMER_TICK_US)
+/* the command ends before the 50 s command timeout of Redumper because an aborted command leaves the drive not ready, */
+/* so a further attempt starts within the first 22 s, recognition is cancelled after 36 s and abandoned after 43 s */
+#define SPIRALDRIVE_DREAMCAST_RETRY_TICKS (22000000 / FIRMWARE_TIMER_TICK_US)
+#define SPIRALDRIVE_DREAMCAST_CANCEL_TICKS (36000000 / FIRMWARE_TIMER_TICK_US)
+#define SPIRALDRIVE_DREAMCAST_LIMIT_TICKS (43000000 / FIRMWARE_TIMER_TICK_US)
 
 
 void spiraldrive_run_dreamcast(u8 enable) reentrant
@@ -38,9 +39,10 @@ void spiraldrive_run_dreamcast(u8 enable) reentrant
         spiraldrive_restore_cd_radial_model();
         call_raw_range_reset_queue();
         call_raw_range_initialize_coroutine2(0xf84a00);
+        /* with this stock flag the read-control coroutine publishes readiness without the medium changed unit attention */
+        firmware_host_completion_flags |= 8;
         /* the stock recognition state restarts the media scheduler itself, its session hook reads this CDB */
         call_raw_range_initialize_coroutine1(0xf84f6a);
-        start = elapsed;
         started = 0;
         for(;;)
         {
@@ -53,9 +55,9 @@ void spiraldrive_run_dreamcast(u8 enable) reentrant
                 started = 1;
             else if(started != 0)
                 break;
-            if(elapsed - start >= SPIRALDRIVE_DREAMCAST_LIMIT_TICKS)
+            if(elapsed >= SPIRALDRIVE_DREAMCAST_LIMIT_TICKS)
                 break;
-            if(elapsed - start >= SPIRALDRIVE_DREAMCAST_CANCEL_TICKS)
+            if(elapsed >= SPIRALDRIVE_DREAMCAST_CANCEL_TICKS)
                 firmware_acquisition_cancel_requested = 1;
             call_stock_yield0();
         }
@@ -93,6 +95,9 @@ void spiraldrive_run_dreamcast(u8 enable) reentrant
             call_stock_yield0();
         }
     }
+    else
+        /* the coroutine consumes the flag only after a completed recognition */
+        firmware_host_completion_flags &= 0xf7;
     if(failed != 0)
         spiraldrive_report_c4_failure(SPIRALDRIVE_SENSE_MEDIUM_ERROR, SPIRALDRIVE_ASC_TOC_UNRECOVERED);
 }

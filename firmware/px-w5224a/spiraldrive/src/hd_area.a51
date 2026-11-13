@@ -126,6 +126,14 @@ MOV WR2,#0
 MOV WR0,#0100H
 CMP DR4,DR0
 JSGE hd_move_stock
+; stock recognition that outlives its enable command stays in the SD area, the refused move lets the
+; acquisition run out of time
+MOV R11,EDATA 00FAEH
+CJNE A,#3,hd_move_enter
+LCALL hd_enabling
+JNZ hd_move_enter
+EJMP 0FC87FCH
+hd_move_enter:
 LCALL hd_enter_hd
 SJMP hd_move_again
 hd_move_stock:
@@ -149,7 +157,7 @@ MOV A,#03CH
 MOV EDATA 01207H,R11
 EJMP 0FC87FCH
 
-; controller track jumps overrun in the HD area, so moves below 150 tracks step the sled toward
+; controller jumps of several tracks overrun in the HD area, so moves below 150 tracks step the sled toward
 ; a point 36 tracks before the target and play forward once within 1200 frames
 hd_move_hd:
 LCALL hd_seed_model
@@ -167,7 +175,9 @@ JC hd_leadin_valid
 MOV WR6,#1600
 hd_leadin_valid:
 CMP WR6,#1200
-JC hd_wait
+JNC hd_leadin_sled
+EJMP 0FC87FCH
+hd_leadin_sled:
 SRL WR6
 SRL WR6
 SRL WR6
@@ -185,7 +195,27 @@ CMP WR6,#46
 JC hd_wait
 SUB WR6,#36
 SJMP hd_sled
+; a target passed by less than 150 frames needs no sled: while the capture start is still 6 to 19 frames
+; ahead the target moves two frames ahead of the pickup, otherwise one stock single-track jump goes back
 hd_behind:
+MOV DR4,EDATA 00EE5H
+CMP DR4,#150
+JNC hd_behind_sled
+MOV DR4,EDATA 01598H
+MOV DR0,EDATA 01235H
+SUB DR4,DR0
+CMP DR4,#6
+JC hd_behind_jump
+CMP DR4,#20
+JNC hd_behind_jump
+ADD DR0,#2
+MOV EDATA 00E3BH,DR0
+EJMP 0FC87FCH
+hd_behind_jump:
+MOV WR6,#1
+MOV EDATA 00EDCH,WR6
+EJMP 0FC87EAH
+hd_behind_sled:
 MOV WR6,EDATA 00EDEH
 ADD WR6,#36
 hd_sled:

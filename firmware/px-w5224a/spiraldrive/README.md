@@ -9,8 +9,10 @@ as session 2, so the TOC lists both areas and D8 reads reach either one. With
 it enabled, targets from absolute frame 42000 belong to the HD area and lower
 ones to the SD area. A read in the other area first runs the stock recovery
 home and controller restart. The HD area uses a fixed radial model whose home
-lies 550 sled steps outward. Controller track jumps overrun there, so
-positioning steps the sled to a point before the target and plays forward.
+lies 550 sled steps outward. Controller jumps of several tracks overrun
+there, so positioning steps the sled to a point before the target and plays
+forward. A target passed by less than 150 frames takes stock single-track
+jumps instead. The enable command ends within 50 s.
 C4 DREAMCAST disable reruns stock recognition and returns to the one-session
 TOC. A disc change or drive reset also ends the enabled state.
 
