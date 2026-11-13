@@ -76,18 +76,9 @@ canceling its initial `0x8000` bias. The monitor also rejects an entry window
 verification, and comparison. The source build emits relocatable copies only
 of main-ROM tables whose canonical locations are overwritten by reconstructed
 code. The header and `RAM:ff8000..ff9ffd` fixed data remain packer-owned at
-their canonical addresses; the build supplies the latter from the hash-pinned
-1.04 reference with `--fixed-data-from`. The final `verify` step now also
-uses `--fixed-data-from` to require all 8,190 fixed-data bytes in the packed
-image to match the hash-pinned stock file, independently of the checksum.
-A checksum-valid one-byte fixed-data mutation fails this gate. Its host tests
-round-trip the original 1.04 payload to the exact original image hash. See root
-`README.md` for command examples and `BUILD_MILESTONE.md` for source-match
-boundaries.
-
-## Canonical analysis
-
-The reviewed program is `/validated/MONT_104.bin` in `ghidra/gplextor`, using
-`80251-fixed:BE:24:default`, `srcMode=1`. Use
-`tools/validate_canonical_ghidra_project.sh` rather than recreating analysis
-from loader facts in this document.
+their canonical addresses. The build supplies the fixed data from the
+hash-pinned 1.04 reference with `--fixed-data-from`, and `verify` uses the same
+option to require all 8,190 fixed-data bytes to match the stock file
+independently of the checksum. Host tests round-trip the original 1.04 payload
+to the exact original image hash. See the root `README.md` for command
+examples.

@@ -84,7 +84,6 @@ References in `firmware/px-w5224a/decomp/`:
 
 - `docs/W5224A_FIRMWARE_FORMAT.md`: image identities, layout, checksum, and image generation.
 - `docs/C_RECONSTRUCTION_STATUS.md`: decompilation and C/C++ acceptance gates, ABI rules, and source data model.
-- `docs/C_TRANSLATION_UNITS.md`: source partition and reconstruction order.
 - `docs/COMPILER_IDENTIFICATION.md`: compiler and linker evidence.
 - `docs/HARDWARE_PLATFORM.md`: LC898095 platform evidence, address-map confidence, and SFR naming.
 - `docs/D8_LEADIN_ANALYSIS.md`: negative-D8 acquisition, position validation, session selection, and C2 cursor behavior.

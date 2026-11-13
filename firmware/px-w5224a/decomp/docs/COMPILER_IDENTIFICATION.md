@@ -1,6 +1,6 @@
 # Compiler and linker identification
 
-## Current conclusion
+## Conclusion
 
 The original PX-W5224A firmware 1.04 compiler and linker are **not
 identified**. Keil C251/L251 is the leading toolchain candidate because its
@@ -98,10 +98,7 @@ The selected practical reconstruction toolchain is installed externally at
 `C:/Keil_v5/C251`: C251 5.60.0.0, A251 4.69.13.0, L251 4.66.93.0, and OH251
 1.47.0.0. The CMake build records executable hashes, versions, commands, objects,
 maps, and listings under the build directory. No tool binaries or libraries are
-committed. Successful reconstruction builds identify only the selected modern
-toolchain; they do not identify the original compiler or demonstrate
-byte-identical C generation. See `BUILD_MILESTONE.md`.
-Legacy v3.x release material, if pursued later, requires a valid license key.
+committed. Legacy v3.x release material requires a valid license key.
 
 Chronology references:
 
@@ -111,98 +108,37 @@ Chronology references:
 
 ## Exact-match experiment
 
-Exact matching should begin with small, fully understood functions rather than
-the complete firmware. Prioritize `MinU8`, `MinU16`, `MinU32`,
-`AbsoluteValueI16`, `MultiplyU32Low`, both packed-BCD byte conversions,
-`ReadBigEndianU16`, `WriteBigEndianU16`, `ZeroMemoryWords`, `CopyBytes16`,
-`CopyBytesWith8BitCount`, `CopyThreeBytes16`, `CopySixBytesFar`,
-`SwapByteOrderInWords`, `MapControllerRegisterIndexSkippingGap`,
-`IsBinaryMsfTupleValid`, `DecodeAsciiHexNibbleOrZero`, and
-`MapThreeFieldStatusCode`. Add `MapOperatingCodeToProfileIndex` as a compact
-control-flow fixture whose exact `ACC` input/output contract is validated;
-test all 256 possible input values in the compiler experiment.
-`CopyThreeBytes16` is a useful early stability
-fixture because its 27-byte, 11-instruction body is identical at the same
-address in firmware 1.01 through 1.04. Each fixture must preserve its verified
-register ABI and integer widths.
+Exact matching starts with small, fully understood functions: `MinU8`,
+`MinU16`, `MinU32`, `AbsoluteValueI16`, `MultiplyU32Low`, both packed-BCD byte
+conversions, `ReadBigEndianU16`, `WriteBigEndianU16`, `ZeroMemoryWords`,
+`CopyBytes16`, `CopyBytesWith8BitCount`, `CopyThreeBytes16`,
+`CopySixBytesFar`, `SwapByteOrderInWords`,
+`MapControllerRegisterIndexSkippingGap`, `IsBinaryMsfTupleValid`,
+`DecodeAsciiHexNibbleOrZero`, `MapThreeFieldStatusCode`, and
+`MapOperatingCodeToProfileIndex` (test all 256 `ACC` inputs).
+`CopyThreeBytes16` has an identical 27-byte, 11-instruction body at the same
+address in firmware 1.01 through 1.04. Each fixture keeps its verified register
+ABI and integer widths.
 
-`DivideS16WithRemainder` is also a distinctive target fixture: it consumes a
-signed dividend in `WR6` and divisor in `WR4`, and returns quotient in `WR6`
-plus a dividend-signed remainder in `WR4`. Its behavior has been recovered for
-every nonzero divisor, including the two's-complement `INT16_MIN / -1` bit
-result. Division by zero has no established source-level contract, so the
-portable C harness deliberately excludes this routine and exact-match source
-experiments must not invent a zero-divisor result.
+`DivideS16WithRemainder` takes a signed dividend in `WR6` and divisor in `WR4`,
+and returns the quotient in `WR6` and a dividend-signed remainder in `WR4`,
+including the two's-complement `INT16_MIN / -1` result. Division by zero has
+no established source-level contract, so the portable C harness excludes it.
 
-For every available period-correct C251 release, build a reproducible matrix
-covering:
-
-1. Candidate C251/A251/L251 and runtime-library revisions, beginning with
-   licensed v3.11, v3.5 or the latest obtainable v3.x, then v4.
-2. SOURCE plus ROM(HUGE) as the primary configuration; BINARY and ROM(LARGE)
-   as negative controls.
-3. Every data model supported by the chosen release where the fixture permits
-   it.
-4. Every optimizer level, SIZE versus SPEED preference, and global-register
-   coloring setting.
-5. Reentrant mode, alias checking, variable ordering, plain-character
-   signedness, and the interrupt-frame/INTR2 option.
-6. Source forms including ternary versus `if`, explicit temporaries, parameter
-   order, expression grouping, and `volatile`/`const`/near/far/huge qualifiers.
-7. `static` versus external and address-taken functions, explicit `near`,
-   same-module versus separate-module builds, and `USERCLASS` placement.
-8. Library-runtime inclusion versus locally compiled source for duplicated
-   helper bodies.
-
-Do not use assembly wrappers to force the observed ABI during compiler
-identification. A wrapper can demonstrate eventual link compatibility, but it
-cannot establish that a compiler naturally emitted the original body and
-calling graph.
-
-Capture compiler and library hashes, full command lines, environment, object
-bytes, fixups, map files, and emitted listings. First compare normalized object
-structure for triage; then link each fixture at its original address and
-require exact bytes. Require multiple independent body/ABI matches and the
+A candidate matrix covers C251/A251/L251 and library revisions (licensed v3.x,
+then v4), SOURCE plus ROM(HUGE) with BINARY and ROM(LARGE) as negative
+controls, data models, optimizer levels, SIZE/SPEED, register coloring,
+reentrancy, alias checking, source forms, `static`/`near` and module placement,
+and library versus local helper bodies. Do not force the observed ABI with
+assembly wrappers. Require multiple independent body/ABI matches and the
 correct near/far caller graph before claiming a compiler-version match.
-Same-address body bytes from the retained older images can provide stability
-clues, but equality does not prove equal older-version boundaries, semantics,
-or compiler provenance.
 
-Only after several distinctive helpers match should the experiment expand to
-whole modules. A full image match additionally requires the original or
-equivalent:
+`tools/compiler_fixtures/fe19de/README.md` holds the `RAM:fe19de` fixture and
+its C251 5.60 result.
 
-- startup and interrupt assembly;
-- compiler runtime library revision;
-- object-module ordering;
-- section, segment, and absolute-address layout;
-- linker/locator options and overlay decisions;
-- alignment, fill, and padding policy;
-- dispatch-table and constant placement;
-- final Plextor header and checksum generation.
+## C251 5.60 reconstruction baseline
 
-### RAM:fe19de fixture result
-
-Firmware 1.04 `RAM:fe19de..fe1a15` is now a reproducible medium-complexity
-fixture. Its 56-byte body has three byte inputs in `ACC`, `R7`, and `R6`, two
-nested selector groups, no calls or data references, and a near `RET`.
-`tools/run_fe19de_compiler_matrix.py` compiles three equivalent source shapes,
-extracts the function bytes from C251 listings, and ranks them against the
-immutable image.
-
-C251 5.60 produced no exact match across default O0-O8 or O3-O8 with both SIZE
-and SPEED preferences. At O3-O6 the nested-switch form reproduced the
-original destructive `DEC R7` selector sequence and shared-return structure,
-but the modern optimizer chose a different order for the inner `R6` switch.
-O7-O8 emitted multiple early returns. The switch-expression variant had the
-best measured overlap: 60 bytes versus 56, with a 27-byte identical contiguous
-block. These results strengthen the case for testing licensed C251 v3.x/v4
-releases and preserve the exact fixture needed to do so, but they do not prove
-which older release generated the firmware.
-
-### Practical C251 5.60 reconstruction baseline
-
-The reconstruction now uses this explicit default compiler configuration:
+The reconstruction uses this explicit default compiler configuration:
 
 ```text
 MODSRC ROM(HUGE) LARGE REGPARMS PARM251 OPTIMIZE(5,SIZE) CODE
@@ -213,7 +149,7 @@ build used the same spelling or optimization level. `MODSRC` and `ROM(HUGE)`
 match the native source-mode instructions, 24-bit code space, and mixed near
 and extended calls. `LARGE` remains the best-supported data model because the
 firmware routinely treats low-address application globals as external data;
-the current 19-function corpus also made its emitted total closest to the
+the 19-function corpus also made its emitted total closest to the
 original among C251 5.60's five data models. `REGPARMS` and `PARM251` make the
 compiler's documented defaults explicit and agree with the recovered
 register-argument conventions.
@@ -230,9 +166,8 @@ leaf-like functions against firmware 1.04. With the current source forms and
 | O6 | 611 / 738 | 0.5190 | 0 / 19 |
 | O7 | 573 / 738 | 0.4290 | 0 / 19 |
 
-O0-O2 were much larger than the original corpus (938, 820, and 820 bytes
-respectively, versus 466 bytes in the initial 14-function run). O3 is therefore
-a credible lower bound, not the best default. Keil's documented O4 switch and
+O0-O2 emit much larger code than the original. O3 is therefore a credible
+lower bound, not the best default. Keil's documented O4 switch and
 common-subexpression passes fit the control-flow evidence, and O5 is the
 highest level that preserves the two exact bodies:
 `MapOperatingCodeToProfileIndex` (`RAM:f8f47a`, 111 bytes) and
@@ -252,26 +187,4 @@ selected to record the reconstruction's firmware-size intent. Explicit
 defaults. Do not enable global `NOALIAS`, `REENTRANT`, O8/O9 linker packing, or
 global register coloring without separate evidence; each changes semantics,
 ABI, or whole-program layout beyond what this corpus establishes. Translation
-units requiring native binary64 continue to opt into `FLOAT64` individually.
-The complete `status_mapping.c` unit also compiles at this baseline with zero
-diagnostics, so its former O1 build exception has been removed. All seven units
-that formerly selected O8 also compile at O5/SIZE with zero diagnostics; those
-overrides have been removed.
-
-## Matching and safety criteria
-
-Use three separate claims:
-
-- **Behavioral match:** tests show equivalent outputs and state transitions.
-- **Function-byte match:** one or more bounded functions emit identical bytes.
-- **Image match:** every covered byte, address, table, padding region, and
-  checksum matches the original image.
-
-A matching additive firmware checksum is not a behavioral or byte-identical
-match. Conversely, a behaviorally useful reconstruction need not reproduce the
-original compiler output. Keep those tracks separate so source cleanup cannot
-silently weaken the exact-baseline work.
-
-Do not flash a reconstructed image merely because it compiles or has a valid
-checksum. Flash testing needs an independently verified recovery path and an
-explicitly authorized hardware experiment.
+units requiring native binary64 opt into `FLOAT64` individually.

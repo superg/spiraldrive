@@ -53,21 +53,11 @@ byte first for ECALL. Of the unused RAM at `RAM:0016a0..0017ff`, only
 `RAM:(0x100000 + N)`. Firmware forms the alias by adding `0x10` to the high
 word of a controller offset.
 
-## Capacity accounting
+## Link checks
 
-The O5/SIZE baseline with the selected C251 runtime currently uses:
-
-| Class | Used | Physical capacity |
-|---|---:|---:|
-| `ECODE` | `0x6b35b` (439,131) | `0x6b4b0` (439,472) |
-| `HCONST` | `0x484e` (18,510) | `0x4a00` (18,944) |
-| `CODE` | `0x31` (49) | `0x100` (256) |
-| Combined main payload | `0x6fbda` (457,690) | `0x6ffb0` (458,672) |
-
-The combined payload has `0x3d6` (982) bytes of headroom. Class-local
-headroom is intentionally narrower: `0x155` (341) bytes in ECODE and `0x1b2`
-(434) bytes in HCONST before locator gaps and alignment. The physical link and
-image validators remain the authority on whether a particular build fits.
+`tools/audit_keil_memory_layout.py` checks the linked map against these class
+ranges and reports per-class use and headroom. The main payload holds
+`0x6ffb0` (458,672) linker-owned bytes.
 
 `PLEXTOR_FIRMWARE_DIAGNOSTIC_LAYOUT=ON` is a locator-only troubleshooting
 mode. It moves HCONST and CODE outside the downloadable-image window and lets
@@ -75,3 +65,29 @@ ECODE occupy `RAM:f80050..ffffff`, including reserved recovery/fixed regions.
 It must never feed the image packer or a flash operation; its sole purpose is
 to reveal which fixups remain after every relocatable segment receives an
 address.
+
+## Absolute addresses
+
+Numeric constants create no linker relocations, so a stale reference to
+original ROM survives compilation and linking without a diagnostic.
+`tools/audit_absolute_addresses.py` inventories address literals in C,
+headers, and assembly. Its outputs belong under `out/agent-tests/`.
+
+| Source address class | Policy |
+|---|---|
+| SFR, bit, controller MMIO, flash alias | Fixed and volatile |
+| Shared runtime RAM and controller buffers | Fixed, through named typed accessors |
+| Runtime monitor entry | Fixed external overlay ABI (`PLEXTOR_RUNTIME_MONITOR_ADDRESS`) |
+| Configuration flash window | Fixed (`PLEXTOR_CONFIGURATION_FLASH_ADDRESS`) |
+| Internal ROM data | Owned data object referenced by symbol (`firmware_rom_data.h`) |
+| Function or coroutine entry | Linker-resolved symbol (`firmware_code_addresses.h`) |
+| Pointer-bearing dispatch table | Rebuilt symbolically (`src/scsi/command_dispatch_map.inc`) |
+| Code bytes read as data | Explicit constant object |
+
+`tools/generate_firmware_rom_data.py` checks the 1.04 SHA-256 and emits the
+`RAM:f82320..f848ff` table range and the 73-byte code-as-data replacement as
+relocatable HCONST objects. `tools/verify_scsi_dispatch_map.py` checks every
+opcode and handler address of the dispatch map against the 1.04 image. Host
+builds keep canonical numeric values for tests. Canonical `RAM:` comments in
+source are identity tags and do not require functions to keep their original
+addresses.

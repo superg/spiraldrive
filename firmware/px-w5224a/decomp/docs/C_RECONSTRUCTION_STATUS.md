@@ -7,30 +7,12 @@ comments, and references are authoritative in Ghidra project
 `/validated/read_memory_ff0000.debug`. Each C implementation carries a compact
 machine-readable entry tag of the form `/* RAM:xxxxxx */`.
 
-Preparation established complete code/data classification, resolved direct and
-known indirect control flow, a stable processor model, function ownership, and
-an empty high-risk tail among candidate and address-named functions. Ghidra
-plate comments retain per-function ABI, behavior, confidence, and validation
-evidence where it is useful. There is no separate reconstruction manifest or
-generated progress report.
-
-## Current source-build milestone
-
-The maintained source covers all canonical functions. The temporary
-disabled-idle entry and its exact-startup gate have been removed. CMake now
-links the reconstructed `FirmwareMainLoop` and firmware-entry module and places
-the main-loop module at canonical `RAM:fdcea9`. The generated link manifest now
-passes all 446 declared C251/A251 objects to L251 exactly once; it replaced a
-manual invocation that duplicated 19 names and omitted 40 translation units.
-The corrected serial Wine/Keil baseline and the current native-Windows build
-compile every object without source diagnostics. The physical O5/SIZE layout completes L251 and OH251 with zero
-warnings and errors. Runtime libraries are selected by L251, all unresolved
-symbols are gone, and compact A251 veneers own the six fixed reset/interrupt
-entries. The current program uses 456,289 of 458,672 linker-owned main-payload
-bytes. Packaging produces a structurally valid 512-KiB image with matching
-container and recovery-monitor checksums. Recovery firmware is untouched. See
-`BUILD_MILESTONE.md` for current build boundaries; the root `README.md`
-contains build commands.
+The 1,717 unique compact C address tags match the 1,717 function entries in
+canonical Ghidra. Extra source occurrences are host and target variants at the
+same canonical address. Ghidra plate comments hold per-function ABI, behavior,
+confidence, and validation evidence. Ghidra `unit:*` function tags record the
+subsystem partition, with `placement:reviewed` for evidence-backed assignments
+and `placement:candidate` for direct-caller propagation still to be reviewed.
 
 ## Validate the baseline
 
@@ -54,10 +36,8 @@ physical names, or a compiling/checksummed image is safe.
 
 ## Processor and ABI rules
 
-- Use `80251-fixed:BE:24:default` with `srcMode=1`.
-- Keep `RAM:`, `SFR:`, and `BITS:` identities distinct.
-- Do not infer a firmware-wide calling convention. Parameters and returns may
-  occupy function-specific registers, condition flags, or caller stack slots.
+- Parameters and returns may occupy function-specific registers, condition
+  flags, or caller stack slots.
 - Hardware return-address pushes are omitted from the decompiler stack model;
   explicit byte, word, and dword stack operations remain real.
 - Inspect instructions and P-code around dynamic `@SPX`, shared tails,
@@ -109,38 +89,12 @@ address tag and the supporting evidence retained in Ghidra.
 
 ## Source and image acceptance
 
-Use the source partition in `C_TRANSLATION_UNITS.md`. Each translated function
-needs one compact address tag, a reviewed ABI boundary, behavioral or
-simulator-backed tests, explicit volatile accesses where required, and recorded
-unresolved assumptions. Native ABI and validation notes belong in Ghidra plate
+Each translated function needs one compact address tag, a reviewed ABI
+boundary, behavioral or simulator-backed tests, explicit volatile accesses
+where required, and recorded unresolved assumptions. Native ABI and validation notes belong in Ghidra plate
 comments or focused subsystem documentation, not in a parallel manifest.
 
-## Validation evidence
-
-- All 274 registered CTest entries pass on native Windows, including both
-  exhaustive reconstruction aggregates and the image/format checks.
-- Keil C251 5.60 under Wine and natively on Windows has compiled the final vector, coroutine, and stack
-  transform C modules at the uniform O5/SIZE setting with zero diagnostics; listing review confirmed the
-  required RETI, ERET, reset-transfer, register, and stack operations.
-- Keil A251 4.69 rebuilds the five retained assembly units with zero
-  diagnostics. Four own low-level boundaries; the fifth exports the
-  allocation-free bank-zero near-data symbol. Ordinary bit, arithmetic, and
-  typed-call bodies were moved to C251 units; no same-name assembly
-  implementation remains.
-- The physical 446-object link, absolute-DATA audit, OH251 conversion, image
-  pack, and structural verification complete successfully. This proves format
-  and build consistency, not operational safety.
-- The Windows firmware target also generates a no-I/O update plan containing
-  the stock updater's 31 mode-4 chunks and final mode-5 activation CDB. This
-  proves host-command reproducibility, not flash-bus mapping or safe effects.
-- An INQUIRY-identified live PX-W5224A 1.04 supplied complete read-only
-  backups of both 512-KiB CPU data windows. They are byte-identical and the
-  execution view exactly equals immutable stock 1.04 through `RAM:feffff`
-  plus the protected runtime capture at `RAM:ff0000..ffffff`. This proves the
-  normal-mode read alias, not programming-state writes or erase behavior.
-- The 1,717 unique compact C address tags exactly match the 1,717 live function
-  entries in canonical Ghidra. Extra source occurrences are intentional host
-  and target variants at the same canonical address.
+## Matching claims
 
 Track these claims independently:
 
@@ -153,13 +107,3 @@ Track these claims independently:
 Image generation must follow `W5224A_FIRMWARE_FORMAT.md`. A valid checksum is
 not evidence of equivalence or safe execution. Flash testing requires explicit
 authorization and a verified recovery route.
-
-## Remaining unknowns
-
-- Original compiler, linker, libraries, optimization, and locator setup.
-- LC898095 SFR/MMIO fields, buffer partition, signal identities, and servo
-  units.
-- Deterministic later-session lead-in selection and useful lead-in C2 data.
-- Programming-state flash overlay/byte-lane behavior, physical erase/program
-  effects, and recovery after a checksummed but semantically invalid image.
-- Lowest optical data level accessible through the controller.

@@ -1,10 +1,8 @@
 # PX-W5224A firmware reconstruction
 
-This repository contains a behavioral C reconstruction of all 1,717 canonical
-functions in the Plextor PX-W5224A 1.04 main firmware. The existing recovery
-firmware is not built or modified. The reconstructed source is not yet
-flash-ready: the locator, fixed-address layout, runtime helpers, and hardware
-validation still require work.
+This directory contains a behavioral C reconstruction of all 1,717 canonical
+functions in the Plextor PX-W5224A 1.04 main firmware. The recovery firmware is
+not part of the build.
 
 ## Build on Windows
 
@@ -53,9 +51,8 @@ With the default Visual Studio preset, artifacts are in
 agent probes and temporary test builds belong under `out/agent-tests/`.
 
 `firmware` compiles, links, packages, and validates the firmware container.
-`verify` also runs the host tests. These checks do not establish operational or
-flash safety. A changed source/header/toolchain input rebuilds its dependent
-outputs.
+`verify` also runs the host tests. These checks establish format and build
+consistency, not operational or flash safety.
 
 ## Host tests and image commands
 
@@ -82,6 +79,5 @@ accepts explicit high fixed-data records without `--code-only`, but always
 rejects records in the recovery hole, header, checksum word, and erased tail.
 Original images are comparison/test inputs only, never filler for this build.
 
-See [the current build status](docs/BUILD_MILESTONE.md) and
-[the image format](docs/W5224A_FIRMWARE_FORMAT.md). There is no flash or activation
-target. Byte/layout tests do not establish physical recovery after a bad flash.
+See [the image format](docs/W5224A_FIRMWARE_FORMAT.md) and
+[the documentation index](docs/README.md).

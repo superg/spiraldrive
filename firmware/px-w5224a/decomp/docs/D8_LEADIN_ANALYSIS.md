@@ -101,8 +101,8 @@ state bit, and calls `MovePickupByScaledRadialDelta` at `RAM:fd8380` with a
 nonzero inward-direction selector and magnitude `0x00c8` (200). Returning zero
 keeps the surrounding acquisition/retry path active.
 
-The enclosing loop has now been traced through `RAM:f890e8`, `RAM:fc858f`,
-and `RAM:fcfc06`. For this sentinel, it behaves as follows:
+For this sentinel, the enclosing loop through `RAM:f890e8`, `RAM:fc858f`,
+and `RAM:fcfc06` behaves as follows:
 
 ```text
 repeat:
@@ -134,8 +134,7 @@ index, and bytes 3–5 and 7–9 are packed-BCD time tuples. It clears
 is zero. `PositionPickupForAcquisition` uses that flag for the stop predicate
 above.
 
-The surrounding packet handshake is now explicit. The controller-packet
-interrupt marks a ten-byte packet captured and disables external interrupt 1.
+The controller-packet interrupt marks a ten-byte packet captured and disables external interrupt 1.
 `ProcessCapturedControllerQPacket` at `RAM:fcf36f` consumes it according to the
 active acquisition mode and ADR. `RearmControllerQPacketCaptureWithTimeout` at
 `RAM:fcf345` clears the captured flag, reloads the byte countdown at
@@ -158,8 +157,7 @@ The firmware evidence supports this conclusion:
   A narrow later-session lead-in can be stepped over, after which the search
   continues inward toward an earlier session.
 
-No deterministic stock-firmware session selector has yet been found in this
-path. Changing the magnitude of the negative D8 LBA changes virtual progression
+Changing the magnitude of the negative D8 LBA changes virtual progression
 and bounds, not the initial sentinel supplied to physical acquisition.
 
 ## Why negative D8 with C2 returns all zeros
@@ -182,32 +180,7 @@ Negative + C2 + D8 format 8 therefore points the main/subchannel gather at the
 C2 ring. If that ring contains zeros, the complete returned transfer is zero;
 there is no need to posit a host-output `memset` in the D8 handler.
 
-Separate buffered code pre-clears C2 slots with `0x126` zero bytes. Static
-firmware evidence does not establish whether the ASIC subsequently produces
-real C2 data while acquiring lead-in. Fixing the main cursor alias may recover
-main/subchannel data while the 294-byte C2 tail remains zero.
-
-## Minimal patch hypothesis
-
-No firmware patch has been applied. The smallest identified experiment is:
-
-```text
-RAM:f9130d  02 13 a4    LJMP RAM:f913a4
-         -> 02 13 ad    LJMP RAM:f913ad
-```
-
-`RAM:f913ad` is the existing alternate main-channel cursor read from
-`RAM:018008..01800a`. Negative formats 0–3 already reach this code through
-`RAM:f913a4`, so the changed jump is behavior-identical for them. Only negative
-internal format 4 changes: it loads the ordinary main cursor instead of
-retaining the stale C2 cursor. This preserves the intentional negative-mode
-bypass of normal alignment/position validation at `RAM:f91327..f913a1` and is
-therefore narrower than redirecting to `RAM:f91310`.
-
-It remains a hypothesis, not a confirmed fix. It must be built as a separate
-checksummed image and tested only with an independently verified recovery path
-and explicit authorization. Even if main/subchannel data is restored, static
-analysis cannot prove that the ASIC supplies useful lead-in C2 bytes.
+Separate buffered code pre-clears C2 slots with `0x126` zero bytes.
 
 ## GD-ROM HD area
 

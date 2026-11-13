@@ -87,9 +87,9 @@ python tools/run_on_private_desktop.py -- python tests/simulator/trace_host_rest
 ```
 
 This executes the real stock/reconstructed cause-0x10 restart entry, then a
-declared second IRQ without resetting the CPU. See
-[`HOST_INTERRUPT_RESTART_ANALYSIS.md`](../../docs/HOST_INTERRUPT_RESTART_ANALYSIS.md)
-for the debugger-only negative control and physical limits of this test.
+declared second IRQ without resetting the CPU. With `--negative-control` it
+patches the debugger-loaded adapter into a direct jump to `RestartFirmware` and
+must exit 1.
 
 Configure a firmware build with `KEIL_C251_ROOT` set, then use:
 
@@ -131,7 +131,6 @@ instructions symmetrically. Ordinary near, extended, controller, firmware-ROM
 read, and instruction execution probes must still pass without relocation.
 
 `emulator-catalog` validates the committed metadata and supplied stock image.
-Despite the historical target name, it does not launch Ghidra.
 
 `emulator-report` accounts for exactly 1,717 canonical source tags. A function
 is not upgraded from `untested` merely because another test happened to call
@@ -173,18 +172,13 @@ mode-3 capacity and media-dependent READ CAPACITY(10) responses with modeled
 DATA IN completion, plus a mode-4 WRITE BUFFER staging overrun rejected
 before transfer or programmer entry. The READ CAPACITY case processes an
 unsupported second packet in the same coroutine run and checks both command
-completions. The full fourteen-case integrated run is retained at
-`out/agent-tests/integration-gates/fourteen-controller-xdata-fix-run/results.json`
-on the current reconstructed image.
+completions.
 
 The `cases/integration.json` suite includes a two-call dispatcher scenario:
 `second_call_memory` writes the REQUEST SENSE CDB only after the first call
 returns to its declared trampoline checkpoint with a balanced stack. The
 second call then executes in the same RAM/controller state, with a timed
 host-transfer completion and an observed 18-byte sense payload.
-
-The complete 19-case current-image monitor suite passes at
-`out/agent-tests/integration-gates/monitor-nineteen-current-run/results.json`.
 
 A monitor case can declare `"fill": {"length": 4096, "value": 255}` in a
 symmetric `code_patches` entry to model erased image bytes compactly. The
@@ -212,10 +206,7 @@ branch. `tests/simulator/trace_runtime_flash.py` then resumes S251 at
 each mapped flash-window CPU store in either declared branch. It records
 fourteen matching stock/reconstructed `0x2000`-branch store checkpoints
 through `RAM:0008c5`, plus six matching `0xbf00`-branch checkpoints through
-`RAM:0008f9`. The retained reports are
-`out/agent-tests/integration-gates/runtime-operation5-2000-cpu-store-trace/results.json`
-and `out/agent-tests/integration-gates/runtime-operation5-bf00-cpu-store-trace/results.json`.
-These are CPU stores, not confirmed chip effects. The tool conditionally
+`RAM:0008f9`. These are CPU stores, not confirmed chip effects. The tool conditionally
 replays the first complete six-store command through
 `tests/simulator/flash_bus.py` against disposable images and records the
 operation-5 allowed-range rejection. Its high-byte command lane and
@@ -225,18 +216,11 @@ operation-5 allowed-range rejection. Its high-byte command lane and
 from a passing `runtime-operation5-first-unlock-checkpoint` result with:
 
 ```sh
-xvfb-run -a -s '-screen 0 1024x768x24' \
-  python3 -m tests.simulator.trace_runtime_flash \
-  --device-code 2000 \
-  --source-run out/agent-tests/integration-gates/runtime-operation5-versioned-run \
-  --output out/agent-tests/integration-gates/runtime-operation5-cpu-store-trace \
-  --uv4 /home/hbrych/.wine/drive_c/Keil_v5/UV4/UV4.exe \
-  --stock-image data/W5224A104/MONT_104.bin \
-  --reconstructed-image out/simulator/build/firmware/Release/MONT_reconstructed.bin
+xvfb-run -a -s '-screen 0 1024x768x24'   python3 -m tests.simulator.trace_runtime_flash   --device-code 2000   --source-run <passing-first-unlock-run>   --output <new-directory>   --uv4 "$HOME/.wine/drive_c/Keil_v5/UV4/UV4.exe"   --stock-image data/W5224A104/MONT_104.bin   --reconstructed-image out/simulator/build/firmware/Release/MONT_reconstructed.bin
 ```
 
-For the alternate branch, use `--device-code bf00` and the passing
-`runtime-operation5-bf00-versioned-run` as `--source-run`.
+For the alternate branch, use `--device-code bf00` with a passing `0xbf00`
+first-unlock run as `--source-run`.
 
 The bootstrap cases launch through a
 scratch trampoline so checksum-covered main bytes stay intact. Their `code_patches` use
@@ -320,7 +304,7 @@ a second packet, and requires a second stop at the same checkpoint.
 
 ### Auxiliary mode-5 accepted checksum and pre-flash handoff
 
-The current 1.04 image has a paired conditional continuation from
+The 1.04 image has a paired conditional continuation from
 `write-buffer-mode5-auxiliary-zero-length-finalize-first-yield`. First,
 `trace_mode5_aux_clean_scratch.py` moves the runner's observation records out
 of the auxiliary checksum range. Then `trace_mode5_aux_clean_acceptance.py`
@@ -331,25 +315,18 @@ configuration staging function. Finally,
 `trace_mode5_aux_clean_handoff.py` declares the 96 primary-configuration
 bytes from the hash-pinned runtime capture, applies the same simulator bank
 substitution to the staging write, checks the full copied region, and stops at
-`RAM:ff4000` before executing the flash loader. Reports:
-`out/agent-tests/m5auxcleanscratch_final/results.json`,
-`out/agent-tests/m5auxcleanaccept_final/results.json`, and
-`out/agent-tests/m5auxcleanhandoff_final2/results.json`.
+`RAM:ff4000` before executing the flash loader.
 
 Run these scripts in that order with `--source-run`, `--output`, and `--uv4`.
-The first source is `out/agent-tests/i24checksumfix`; each later source is the
-previous script's output. The bank substitutions are S251 fixture controls,
+The first source is a passing integrated run that includes the first-yield
+case. Each later source is the previous script's output. The bank substitutions are S251 fixture controls,
 not firmware edits or physical controller/flash evidence.
 
 ### Main mode-5 checksum bank boundary
 
-`trace_mode5_header_rejection.py` can be rerun on the current 24-case
-integrated report. `trace_mode5_main_checksum_entry.py` then replaces its
+`trace_mode5_header_rejection.py` runs on an integrated report.
+`trace_mode5_main_checksum_entry.py` then replaces its
 malformed staged identity with the immutable stock identity and verifies the
 native main-checksum call in both images. From that paired entry,
-`trace_mode5_main_checksum_boundary.py` records the S251 bank-`0x02` stop.
-The retained reports are
-`out/agent-tests/m5mainchecksum_entry_probe/results.json` and
-`out/agent-tests/m5mainchecksum_boundary_final3/results.json`. The boundary
-report verifies progress and source cursors; it does not establish checksum
-rejection or accepted main-image programming.
+`trace_mode5_main_checksum_boundary.py` records the S251 bank-`0x02` stop and
+verifies progress and source cursors.
