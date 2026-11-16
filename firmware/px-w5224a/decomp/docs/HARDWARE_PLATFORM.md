@@ -58,3 +58,46 @@ and `DPTR` are safe where the MCS-251 specification defines them. Controller
 ports, event bits, measurements, pins, and signals must retain neutral names
 until firmware data flow, runtime tests, or authoritative hardware material
 establishes a physical role. Preserve their volatile access order in C.
+
+## Wobble monitor on the sampled inputs
+
+Runtime evidence from a PX-W5224A running MONT 1.04 with a SpiralDrive debug
+payload, 2026-11-15, on a pressed PlayStation disc at operating code 4. The
+scripts and captures are in `out/agent-tests/scex/`.
+
+`WriteControllerParameterWord` at `RAM:f8a964` sends a register byte through
+`SFR:D5` and a value byte through `SFR:D6`, and waits for `SFR:D7` bits 3..0 to
+clear. Two of these registers route a monitor signal to the sampled inputs:
+
+| Register | Field | Observed role |
+|---|---|---|
+| `E2` | bits 7..3 | Monitor selection. Selection 2 (`E2 = 0x10..0x17`) is the wobble signal. |
+| `E2` | bit 1 | Lowers the monitored level by about 52 counts. Stock values always set it. |
+| `D4` | bit 4 | Enables the peak detector seen on `SFR:D8` for the wobble selection. |
+| `D4` | bits 7..5 | Peak detector droop, `000` slowest through `100` fastest at about 87 counts per ms. |
+
+Selector code `0x14` of `WriteControllerParametersD4AndE2ForCode` at
+`RAM:fca6fb` writes `E2 = 0x12` and `D4 = 0x12`, the wobble selection with the
+slowest droop. The default `E2 = 0x5a` shows no wobble.
+
+Writing `SFR:E1 = 0x80` starts free-running conversion. `SFR:D8` is ready on
+`SFR:F1` bit 0. `SFR:E1 = 0x81` also converts `SFR:DB`, ready on `SFR:F1` bit 3.
+Back-to-back reads 5.5 us apart return distinct values. The main firmware does
+not use the `SFR:E1` bit-7 interrupt while reading, `RAM:fd10df` only processes
+samples when `BITS:002b` is set.
+
+With `E2 = 0x12`, `SFR:DB` carries the band-passed wobble carrier around
+mid-scale 127 and `SFR:D8` its peak-held envelope:
+
+- In the program area both stay at their idle level.
+- In the lead-in the carrier is keyed on and off with 1.00 ms per bit, and the
+  pattern repeats every 62.4 ms. At operating code 4 this is the 250 bit/s
+  SCEx signal with its 248 ms repeat.
+- Each character has one start bit, eight data bits sent least significant
+  first, and two stop bits. Carrier present is a 0 bit and carrier absent is a
+  1 bit. The test disc decodes as `SCEA`.
+- The mean of `|sample - 127|` over 12 consecutive `SFR:DB` reads separates
+  carrier from noise at a threshold of 45. The noise level rises during the
+  18 ms gap between strings.
+- A C4 READ of 2738 lead-in frames with `E2 = 0x12` and the converter running
+  returned 0 to 5 C2-flagged frames, against 0 to 4 with the default selection.

@@ -4,7 +4,6 @@ STOCK_YIELD0 EQU 0FEE529H
 PUBLIC call_stock_read_event?
 PUBLIC call_restore_controller_d6?
 PUBLIC call_initialize_controller_operating_state?
-PUBLIC call_stock_response_data_in?
 PUBLIC call_stock_no_sense?
 PUBLIC call_stock_yield0?
 PUBLIC call_raw_range_update_progress?
@@ -59,14 +58,17 @@ PUBLIC call_move_stock_strobe_port?
 PUBLIC call_move_stock_clear_channel86?
 PUBLIC call_move_stock_stop?
 PUBLIC call_position_apply_channels1_through3?
+PUBLIC call_move_stock_scaled_radial?
+PUBLIC call_write_controller_parameter?
+PUBLIC call_restore_controller_monitor?
+PUBLIC call_acquire_q_packet?
+PUBLIC call_acquire_disc_read_position?
 STOCK_CALLS SEGMENT ECODE
 RSEG STOCK_CALLS
 call_restore_controller_d6?: EJMP 0FC96B7H
 call_initialize_controller_operating_state?: EJMP 0FB0CE4H
 call_stock_read_event?:
 EJMP 0F90D22H
-call_stock_response_data_in?:
-EJMP 0FDDD42H
 call_stock_no_sense?:
 EJMP 0FAFF7AH
 call_stock_yield0?:
@@ -189,4 +191,14 @@ call_move_stock_clear_channel86?:
 EJMP 0FD00F5H
 call_position_apply_channels1_through3?: EJMP 0F8B265H
 call_move_stock_stop?: EJMP 0F8D936H
+; MovePickupByScaledRadialDelta takes the inward flag in ACC and the magnitude in WR6, yields coroutine 1
+call_move_stock_scaled_radial?: EJMP 0FD8380H
+; WriteControllerParameterWord takes the register and value in WR6
+call_write_controller_parameter?: EJMP 0F8A964H
+; WriteControllerParametersD412AndE2Value58
+call_restore_controller_monitor?: EJMP 0FCA75DH
+; AcquireAndValidateReadPositionPacket waits out RAM:001207 for a Q packet and returns 1 in ACC, yields coroutine 1
+call_acquire_q_packet?: EJMP 0FC8EE4H
+; AcquireDiscReadPosition moves to the target at RAM:000e3b and returns 1 in ACC, yields coroutine 1
+call_acquire_disc_read_position?: EJMP 0FC818BH
 END

@@ -88,13 +88,14 @@ static u8 poll_c4_host_transfer(void) reentrant
     append_c4_transfer_component(descriptor->firmware_main_cursor + 0x110, SPIRALDRIVE_C4_DATA_SIZE);
     append_c4_transfer_component(descriptor->firmware_auxiliary_cursor + 0x22, SPIRALDRIVE_C4_C2_SIZE);
     append_c4_transfer_component(firmware_raw_subcode_buffer_base + (u32)descriptor->firmware_subcode_slot * SPIRALDRIVE_C4_SUB_SIZE, SPIRALDRIVE_C4_SUB_SIZE);
-    if(transfer_c4_components(SPIRALDRIVE_C4_FRAME_SIZE - SPIRALDRIVE_C4_SUBQ_SIZE, 0) == 0)
+    if(transfer_c4_components(SPIRALDRIVE_C4_DATA_SIZE + SPIRALDRIVE_C4_C2_SIZE + SPIRALDRIVE_C4_SUB_SIZE, 0) == 0)
         return SPIRALDRIVE_C4_POLL_FAILED;
 
-    /* the second DATA IN phase appends the unmodified Q packet and commits exactly one frame */
-    configure_c4_transfer(0x80);
+    /* the second DATA IN phase appends the unmodified Q packet and the wobble record and commits exactly one frame */
+    configure_c4_transfer(0x82);
     append_c4_transfer_component(q_address, SPIRALDRIVE_C4_SUBQ_SIZE);
-    if(transfer_c4_components(SPIRALDRIVE_C4_SUBQ_SIZE, 1) == 0)
+    append_c4_transfer_component(SPIRALDRIVE_WOBBLE_RING + (u32)((u16)descriptor->firmware_sequence & firmware_raw_ring_mask) * SPIRALDRIVE_C4_WBL_SIZE, SPIRALDRIVE_C4_WBL_SIZE);
+    if(transfer_c4_components(SPIRALDRIVE_C4_SUBQ_SIZE + SPIRALDRIVE_C4_WBL_SIZE, 1) == 0)
         return SPIRALDRIVE_C4_POLL_FAILED;
     return firmware_read_completed_count == firmware_read_requested_count ? SPIRALDRIVE_C4_POLL_COMPLETE : SPIRALDRIVE_C4_POLL_PENDING;
 }

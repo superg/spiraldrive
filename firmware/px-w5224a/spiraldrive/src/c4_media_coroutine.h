@@ -7,8 +7,22 @@
 
 /* entry stub for the coroutine-1 stack initialized by the stock helper */
 void spiraldrive_c4_media_coroutine1_entry(void);
+/* what the positioning entry does with spiraldrive_position_inward and spiraldrive_position_magnitude */
+typedef enum
+{
+    /* step the sled */
+    SPIRALDRIVE_POSITION_PUSH = 0,
+    /* step the sled, then wait for a Q packet */
+    SPIRALDRIVE_POSITION_PUSH_Q = 1,
+    /* move to the ATIP address before the lead-in, without a step */
+    SPIRALDRIVE_POSITION_ATIP = 2
+} SpiralDrivePositionRequest;
+
+/* entry stub for the positioning request in spiraldrive_position_request, which clears the acquisition flag when done */
+void spiraldrive_position_coroutine1_entry(void);
 
 void spiraldrive_run_c4_media_coroutine1(void) reentrant;
+void spiraldrive_run_position_coroutine1(void) reentrant;
 void initialize_c4_speed(void) reentrant;
 void call_c4_finalize_controller_capture(void);
 

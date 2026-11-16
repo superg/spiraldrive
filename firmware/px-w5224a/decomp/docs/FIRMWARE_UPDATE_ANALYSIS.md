@@ -164,6 +164,9 @@ and the stored word is big-endian.
 Revision-policy failure reports sense `04/40/F5`; checksum failure reports
 `04/40/F6`. A nonzero return from the runtime entry has an `04/40/F3` path,
 although successful programming operations 3 and 5 normally do not return.
+One G104 flash started with DREAMCAST enabled failed with `04/40/F6` and left
+the running firmware in place. The staging window then held sector data from
+LBA 0. The same image flashed after a DREAMCAST disable.
 
 ## Runtime image and interrupt ownership
 

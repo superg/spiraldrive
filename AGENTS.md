@@ -55,7 +55,9 @@ The separate Ponytail section below preserves the complete [upstream AGENTS.md](
 
 ## Drive hardware
 
-- Flash writes, firmware activation, reset commands, destructive drive tests, and hardware modifications require explicit user authorization and a stated recovery image.
+- Flashing H: needs no separate user authorization. State the flashed image and the recovery image `data/px-w5224a/MONT_104.bin`.
+- Firmware activation, reset commands, destructive drive tests, and hardware modifications require explicit user authorization and a stated recovery image.
+- Run C4 DREAMCAST disable before flashing. A flash started in the enabled state failed image validation with 04/40/F6. Wait about 20 s after the disable. A flash started right after it failed revision validation with 04/40/F5, with disc data in the staging window, and the same image flashed 20 s later.
 - Flash H: only while the drive is READY, with `C:\Users\G\projects\redumper\build\Release\redumper.exe flash::plextor --drive=H: --firmware <image>`. Wait about ten seconds before checking readiness, without unplugging the drive.
 - Prefer read-only commands for live-drive experiments. Record the exact CDB, transfer direction, address, length, device identity, and observed status.
 - Run hardware reading tests at 4x speed and reapply the speed setting after flashing.
@@ -145,20 +147,27 @@ SpiralDrive is the custom PX-W5224A firmware in `firmware/px-w5224a/spiraldrive/
 
 ### C4 SEEK and READ
 
-- C4 SEEK accepts a signed raw controller displacement from -32767 through 32767 and executes one movement. Redumper owns step selection, repetition, positioning, and homing policy.
-- Use `s32` for the shared C4 CDB value. SEEK interprets it as displacement and READ requires a positive frame count.
-- Successful C4 SEEK returns one DATA IN byte with GOOD: NONE (0) for completion, including SEEK(0), or INNER_LIMIT (1) for sensor-confirmed inward home detection. Failures return CHECK CONDITION with meaningful sense, without a result byte. Only interpret the result after GOOD.
-- Keep SEEK(0) as stop-capture/discard-stream without movement. Do not add separate STOP or HOME operations. Inward SEEK reports sensor-confirmed inner-limit detection separately from other movement failures and allows outward recovery.
+- C4 SEEK accepts a signed raw controller displacement from -32767 through 32767 and executes one movement. Redumper owns step selection and repetition.
+- Use `s32` for the shared C4 CDB value. SEEK interprets it as displacement, READ requires a positive frame count, and REWIND requires zero.
+- C4 SEEK and REWIND return no data, GOOD on success and CHECK CONDITION with meaningful sense on failure. An inward SEEK that the home sensor stops returns GOOD.
+- Keep SEEK(0) as stop-capture/discard-stream without movement. Do not add a separate STOP operation. A SEEK that starts at the sensor steps the sled in its direction with the stock scaled radial move (RAM:fd8380) on coroutine 1 instead of a controller jump, since controller jumps fail inward of the sensor and need tracking, which is absent past the groove start.
+- C4 REWIND (operation 4, zero timeout and value) moves the pickup to the earliest readable point in one command, so Redumper calls it once before a dump. On pressed media it approaches the home sensor with controller jumps, steps the sled inward by 30 until the stock Q packet wait (RAM:fc8ee4) fails, and back outward by 8 until it succeeds, which ends at the first lead-in pits inward of the sensor. On recordable media one stock position acquisition (RAM:fc818b) in the ATIP operating mode moves to the ATIP address 45 s before the lead-in start (`[RAM:00114f] - 0x0d2f`), the address stock recognition acquires ahead of the power calibration area.
+- REWIND and a sled step of SEEK end within 40 s with 0B/2E/00, below the 50 s SCSI timeout of Redumper.
+- Across blank groove C4 READ delivers about 160 frames per second at 4x instead of 300, so frame counts there do not measure disc distance. Judge recordable positions by the decoded ATIP position at RAM:001235 and by elapsed time.
+- The SCSI handler passes its positioning request (kind, direction, magnitude, result) to coroutine 1 in RAM:0016d4..0016d8.
 - Report C4 command errors with meaningful standard SCSI sense keys and ASC/ASCQ values supported by the detected failure. Preserve specific stock-helper errors instead of replacing them with a generic error. Keep named status and sense constants, leave information invalid when no disc address is known, and never turn raw Q/C2 errors into command failures.
 - C4 READ captures raw main/C2/subchannel frames at the current pickup position. Do not gate it on decoded Q, disc addresses, track type, or lead-in/lead-out boundaries, and do not reposition during READ.
 - C4 READ is a raw variant of D8. Preserve normal servo and idle behavior, but never use subcode or read errors to select, retry, or reposition a read.
-- C4 READ returns DATA/C2/SUB/SUBQ per frame. SUBQ contains only the 12-byte Q packet including CRC, excluding the four trailing bytes of the controller's 16-byte slot.
+- C4 READ returns DATA/C2/SUB/SUBQ/WBL per frame. SUBQ contains only the 12-byte Q packet including CRC, excluding the four trailing bytes of the controller's 16-byte slot.
+- WBL is the 24-byte wobble envelope of the frame, sampled in real time from the wobble monitor (front-end register E2 = 0x12 on SFR:DB) by the acquisition loop. Slot N covers the Nth 24th of the time from the previous frame event to this one, and each byte is the mean distance of the carrier from mid-scale. Keep it frame-locked and raw, without a threshold or decoding in firmware. Redumper stores the stream as `.wbl.raw`.
+- Keep ATIP out of C4 READ. It belongs to a separate SpiralDrive operation.
+- Recordable media capture in the stock ATIP operating mode, which follows the wobble across blank groove, with operating-code selection value 4 so the stock selection stays at 4x.
 - Preserve all controller-delivered disc data as raw as possible, including lead-in, lead-out, C2 information, invalid subcode, and damaged data. When the controller reports no completed subcode slot (0xffff), preserve the captured main/C2 frame and return 96 zero bytes for its subcode. Otherwise preserve captured subcode unchanged. Do not add a readable-start quality gate or discard, repair, or replace frames based on Q validity or read-quality indicators.
 - For ringed discs, prioritize continuous forward capture through unreadable areas without repositioning. Valid data inside the rings is not required.
 - Buffer-full handling stops raw acquisition while retaining queued frames and normal servo control. Drain the frames and report continuity lost once before returning any post-gap frames. The following READ may start a new stream without an explicit recovery operation. SEEK discards the queue and pending gap. Do not add an inactivity timer for this behavior.
 - After C4 capture stops, reuse the stock D8 idle speed policy and countdown while preserving queued frames and avoiding stock position acquisition.
-- Cap C4 movement and capture at the stock D8 lead-in 4x ceiling, preserving lower native limits and the saved host speed request. Apply and settle speed before nonzero SEEK and new READ acquisition. SET CD SPEED occurs only before C4 startup, not during a dump.
-- Validate C4 movement with C4 SEEK/READ and raw-sector sub-Q. Do not mix stock D8 reads into the measurement sequence.
+- Cap C4 movement and capture at the stock D8 lead-in 4x ceiling, preserving lower native limits and the saved host speed request. Apply and settle speed before nonzero SEEK, REWIND, and new READ acquisition. SET CD SPEED occurs only before C4 startup, not during a dump.
+- Validate C4 movement with C4 SEEK/REWIND/READ and raw-sector sub-Q. Do not mix stock D8 reads into the measurement sequence.
 
 ### DREAMCAST
 
@@ -167,6 +176,9 @@ SpiralDrive is the custom PX-W5224A firmware in `firmware/px-w5224a/spiraldrive/
 - The Redumper GD-ROM flow is DREAMCAST enable, a D8 dump of both sessions, then DREAMCAST disable.
 - With DREAMCAST not enabled the firmware behaves exactly like stock. Gate every DREAMCAST behavior on the enabled state, which is the forced second session in the TOC, and keep the HD radial model loaded only while the pickup home is shifted into the HD area.
 - For GD-ROM HD dumping, validate initial positioning followed by sequential D8 reads. Large random seeks are not an acceptance requirement.
+- Keep the DREAMCAST enable to the fewest sled moves. In the HD area about one move in seven ends without Q packets and costs a stock recovery of about 7 s. The enable settles inside the HD lead-in and enters the stock session TOC loop at RAM:fba877 directly.
+- Cancel stock recognition by holding RAM:000e3f at 1 and RAM:001203 at 0 until it ends. The stock session search clears the request on entry.
+- Trace recognition with 32-byte records in the controller buffer at RAM:2e0000, read back over vendor F5. The tools are in `out/agent-tests/dreamcast-sense/`.
 
 ### Stock code calls
 

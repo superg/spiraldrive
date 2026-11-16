@@ -30,13 +30,13 @@ u8 spiraldrive_move_pickup(u16 magnitude, u8 inward) reentrant
     u8 timed_out = 0;
 
     if(inward != 0 && firmware_pickup_home_input == 0)
-        return SPIRALDRIVE_SEEK_INNER_LIMIT;
+        return 1;
 
     /* a stopped controller can report immediate completion without moving the pickup */
     if(firmware_controller_channel1_value == 0 || firmware_controller_channel2_value == 0)
     {
         spiraldrive_report_c4_failure(SPIRALDRIVE_SENSE_NOT_READY, SPIRALDRIVE_ASC_INITIALIZATION_REQUIRED);
-        return SPIRALDRIVE_SEEK_NONE;
+        return 0;
     }
 
     /* apply the saved tracking configuration before issuing the movement */
@@ -54,7 +54,7 @@ u8 spiraldrive_move_pickup(u16 magnitude, u8 inward) reentrant
         {
             call_move_stock_stop();
             spiraldrive_report_c4_failure(SPIRALDRIVE_SENSE_ABORTED_COMMAND, SPIRALDRIVE_ASC_INSUFFICIENT_TIME);
-            return SPIRALDRIVE_SEEK_NONE;
+            return 0;
         }
         call_stock_yield0();
     }
@@ -161,10 +161,10 @@ u8 spiraldrive_move_pickup(u16 magnitude, u8 inward) reentrant
     }
     firmware_current_q_position_flags &= 0xfe;
     if(inner_limit != 0)
-        return SPIRALDRIVE_SEEK_INNER_LIMIT;
+        return 1;
     if(timed_out != 0)
         spiraldrive_report_c4_failure(SPIRALDRIVE_SENSE_ABORTED_COMMAND, SPIRALDRIVE_ASC_INSUFFICIENT_TIME);
     else if(status != 0)
         spiraldrive_report_c4_failure(SPIRALDRIVE_SENSE_HARDWARE_ERROR, SPIRALDRIVE_ASC_NO_SEEK_COMPLETE);
-    return SPIRALDRIVE_SEEK_NONE;
+    return 0;
 }

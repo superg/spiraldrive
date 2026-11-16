@@ -51,7 +51,9 @@ byte first for ECALL. Of the unused RAM at `RAM:0016a0..0017ff`, only
 `RAM:002000` return `0x2b`, so data meant for F5 readback stays below
 `RAM:001800`. Controller-buffer offset N is CPU-addressable at
 `RAM:(0x100000 + N)`. Firmware forms the alias by adding `0x10` to the high
-word of a controller offset.
+word of a controller offset. Vendor F5 reads this window too.
+`RAM:2e0000..2e3fff` kept its content across disc recognition and D8 reads on
+G104 and suits trace records.
 
 ## Link checks
 

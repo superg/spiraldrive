@@ -49,7 +49,6 @@ extern volatile u8 near firmware_sense_information_byte2;
 extern volatile u8 near firmware_sense_information_byte3;
 extern volatile u8 near firmware_sense_asc;
 extern volatile u8 near firmware_sense_ascq;
-extern volatile u8 near firmware_response_buffer[1];
 extern volatile u8 near firmware_raw_read_state;
 extern volatile u8 near firmware_raw_descriptor_countdown_reload;
 extern volatile u16 near firmware_raw_preferred_batch_count;
@@ -134,9 +133,12 @@ extern volatile u8 near firmware_controller_calibration_flags;
 extern volatile u8 near firmware_eight_channel_capture_flags;
 extern volatile u8 near firmware_command_0e_capture_flags;
 extern volatile u8 near firmware_toc_acquisition_flags;
+/* signed frame position of the lead-in start from ATIP, zero until stock recognition has read it */
+extern volatile u32 near firmware_atip_lead_in_start;
 extern volatile u8 near firmware_radial_calibration_flags;
 extern volatile u32 near firmware_move_delay;
 extern volatile u16 near firmware_timer_phase2_countdown;
+extern volatile u8 near firmware_recognition_seconds_countdown;
 extern volatile u8 near firmware_acquisition_packet_countdown;
 extern volatile u8 near firmware_move_completion_countdown;
 extern volatile u8 near firmware_controller_channel_countdown;
@@ -183,6 +185,28 @@ extern volatile u8 near firmware_raw_speed_update_pending;
 extern volatile u32 near firmware_raw_pipeline_target;
 extern volatile u32 near firmware_raw_inferred_position;
 extern volatile u8 near firmware_raw_transfer_progress_state;
+/* wobble capture state in RAM that stock leaves unused, shared by the acquisition loop and the frame event */
+/* timer tick and Timer0 count at the last loop pass */
+extern volatile u8 near spiraldrive_wobble_tick;
+/* set by the frame event until the loop has taken over its stamp */
+extern volatile u8 near spiraldrive_wobble_event_pending;
+extern volatile u16 near spiraldrive_wobble_time;
+/* Timer0 counts from the last frame event to the last loop pass */
+extern volatile u16 near spiraldrive_wobble_elapsed;
+/* Timer0 counts per envelope slot, one 24th of the last measured frame period */
+extern volatile u16 near spiraldrive_wobble_slot_width;
+/* Timer0 count at the last frame event */
+extern volatile u16 near spiraldrive_wobble_event_time;
+/* first slot of the open frame that is not written yet */
+extern volatile u8 near spiraldrive_wobble_next_slot;
+/* last measured envelope */
+extern volatile u8 near spiraldrive_wobble_level;
+/* positioning request of the SCSI handler to coroutine 1, kept in RAM because registers do not survive the stock yields */
+extern volatile u8 near spiraldrive_position_request;
+extern volatile u8 near spiraldrive_position_inward;
+extern volatile u16 near spiraldrive_position_magnitude;
+/* 1 when the request ended with a position packet */
+extern volatile u8 near spiraldrive_position_result;
 extern volatile u8 xdata firmware_controller_port_8002;
 extern volatile u8 xdata firmware_controller_port_8003;
 extern volatile u8 xdata firmware_controller_port_8004;
@@ -244,13 +268,22 @@ extern const volatile u16 huge firmware_raw_read_sense_codes[20];
 
 /* keep SFR declarations here because Keil does not export their symbols */
 sbit firmware_external_interrupt0_pending = 0x88 ^ 1;
+sfr firmware_timer0_low = 0x8a;
+sfr firmware_timer0_high = 0x8c;
 sbit firmware_p1_t0 = 0x90;
 sbit firmware_p1_t1 = 0x91;
 /* active-low mechanical home input, sampled directly so brief assertions are not lost to debounce */
 sbit firmware_pickup_home_input = 0x92;
 sbit firmware_external_interrupt0_enabled = 0xa8 ^ 0;
+sbit firmware_interrupts_enabled = 0xa8 ^ 7;
 sbit firmware_p3_rxd = 0xb0;
 sbit firmware_p3_txd = 0xb1;
+/* sampled input that carries the monitor signal selected in front-end register E2 */
+sfr firmware_sampled_input_db = 0xdb;
+/* bit 7 starts free-running conversion, the low bits select the converted inputs */
+sfr firmware_sampler_control = 0xe1;
 sfr firmware_b = 0xf0;
+/* bit 3 marks a converted DB sample */
+sfr firmware_sampler_ready = 0xf1;
 
 #endif

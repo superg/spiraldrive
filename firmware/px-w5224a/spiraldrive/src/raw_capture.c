@@ -1,5 +1,6 @@
 #include "raw_capture.h"
 #include "c4_handler.h"
+#include "wobble.h"
 
 
 
@@ -97,6 +98,8 @@ void process_c4_read_event(void) reentrant
     if(firmware_raw_capture_warmup != 0)
     {
         --firmware_raw_capture_warmup;
+        /* keep the wobble frame clock running so the first queued frame has a measured period */
+        close_wobble_frame();
         return;
     }
 
@@ -117,6 +120,9 @@ void process_c4_read_event(void) reentrant
     firmware_raw_main_buffer_cursor = firmware_controller_port_800b;
     firmware_raw_main_buffer_cursor |= (u32)firmware_controller_port_800c << 8;
     firmware_raw_main_buffer_cursor |= (u32)firmware_controller_port_800d << 16;
+
+    /* the descriptor sequence is the pipeline target, so the transfer finds the wobble record by the same ring slot */
+    close_wobble_frame();
 
     /* retain main/C2 even when the descriptor must select the zero subcode slot */
     call_alternate_step_build_descriptor(0, 0);

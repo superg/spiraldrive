@@ -10,7 +10,8 @@
 #define SPIRALDRIVE_DREAMCAST_ATTEMPTS 3
 #define SPIRALDRIVE_DREAMCAST_READY_TICKS (5000000 / FIRMWARE_TIMER_TICK_US)
 /* the command ends before the 50 s command timeout of Redumper because an aborted command leaves the drive not ready, */
-/* so a further attempt starts within the first 22 s, recognition is cancelled after 36 s and abandoned after 43 s */
+/* so a further attempt starts within the first 22 s, recognition is cancelled after 36 s and abandoned after 43 s, */
+/* a cancelled acquisition can take 7 s to return from its recovery */
 #define SPIRALDRIVE_DREAMCAST_RETRY_TICKS (22000000 / FIRMWARE_TIMER_TICK_US)
 #define SPIRALDRIVE_DREAMCAST_CANCEL_TICKS (36000000 / FIRMWARE_TIMER_TICK_US)
 #define SPIRALDRIVE_DREAMCAST_LIMIT_TICKS (43000000 / FIRMWARE_TIMER_TICK_US)
@@ -58,7 +59,11 @@ void spiraldrive_run_dreamcast(u8 enable) reentrant
             if(elapsed >= SPIRALDRIVE_DREAMCAST_LIMIT_TICKS)
                 break;
             if(elapsed >= SPIRALDRIVE_DREAMCAST_CANCEL_TICKS)
+            {
+                /* the stock session search clears the request on entry and waits out this countdown, so both are held */
                 firmware_acquisition_cancel_requested = 1;
+                firmware_recognition_seconds_countdown = 0;
+            }
             call_stock_yield0();
         }
 
@@ -98,6 +103,24 @@ void spiraldrive_run_dreamcast(u8 enable) reentrant
     else
         /* the coroutine consumes the flag only after a completed recognition */
         firmware_host_completion_flags &= 0xf7;
-    if(failed != 0)
+    if(failed == 0)
+        return;
+    /* recognition that has not ended by the limit still holds its running phase */
+    if(started == 0 || firmware_raw_producer_error == 3 || firmware_raw_producer_error == 1)
+    {
+        spiraldrive_report_c4_failure(SPIRALDRIVE_SENSE_ABORTED_COMMAND, SPIRALDRIVE_ASC_INSUFFICIENT_TIME);
+        return;
+    }
+    /* a failed or cancelled recognition leaves no boundary either */
+    firmware_next_session_boundary = 0;
+    if(elapsed >= SPIRALDRIVE_DREAMCAST_CANCEL_TICKS)
+        spiraldrive_report_c4_failure(SPIRALDRIVE_SENSE_ABORTED_COMMAND, SPIRALDRIVE_ASC_IO_PROCESS_TERMINATED);
+    /* recognition completed without the HD session */
+    else if(firmware_raw_producer_error == 0)
         spiraldrive_report_c4_failure(SPIRALDRIVE_SENSE_MEDIUM_ERROR, SPIRALDRIVE_ASC_TOC_UNRECOVERED);
+    /* the stock failure phase indexes its native sense */
+    else if(firmware_raw_producer_error < sizeof(firmware_raw_read_sense_keys))
+        spiraldrive_report_c4_failure(firmware_raw_read_sense_keys[firmware_raw_producer_error], firmware_raw_read_sense_codes[firmware_raw_producer_error]);
+    else
+        spiraldrive_report_c4_failure(SPIRALDRIVE_SENSE_HARDWARE_ERROR, SPIRALDRIVE_ASC_INTERNAL_TARGET_FAILURE);
 }

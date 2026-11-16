@@ -10,6 +10,9 @@
 void call_select_operating_code_for_position(u32 position);
 void call_restore_controller_d6(void);
 u8 call_initialize_controller_operating_state(void);
+void call_move_stock_scaled_radial(u8 inward, u16 magnitude);
+u8 call_acquire_q_packet(void);
+u8 call_acquire_disc_read_position(void);
 
 
 void initialize_c4_speed(void) reentrant
@@ -22,6 +25,9 @@ void initialize_c4_speed(void) reentrant
     firmware_operating_code_candidate = firmware_operating_code_limit;
     firmware_raw_read_speed_limit = firmware_operating_code_limit;
     firmware_read_operating_code_override = 0;
+    /* the ATIP operating mode of recordable media selects from this value and ignores the ceiling above */
+    if(firmware_media_mode != 0)
+        firmware_operating_code_selection = 4;
 }
 
 
@@ -79,6 +85,46 @@ static u8 idle_capture(void) reentrant
         call_acq_yield1();
     }
     return 0;
+}
+
+
+/* stock recognition acquires this ATIP address, 45 s before the lead-in and ahead of the power calibration area */
+#define SPIRALDRIVE_ATIP_START_FRAMES 3375
+/* Q packet wait after a sled step in the 100 ms units of RAM:001207, where stock waits 6 s */
+#define SPIRALDRIVE_Q_PROBE_COUNTDOWN 5
+
+
+/* run one positioning request on coroutine 1, where the stock moves and packet waits yield */
+void spiraldrive_run_position_coroutine1(void) reentrant
+{
+    spiraldrive_position_result = 0;
+    if(spiraldrive_position_request == SPIRALDRIVE_POSITION_ATIP)
+    {
+        /* the ATIP operating mode addresses the groove without recorded Q, at 4x from selection value 4 */
+        firmware_operating_code_selection = 4;
+        call_acq_set_operating_enable(1);
+        firmware_acquisition_target = firmware_atip_lead_in_start - SPIRALDRIVE_ATIP_START_FRAMES;
+        spiraldrive_position_result = call_acquire_disc_read_position();
+    }
+    else
+    {
+        /* the stock scaled radial move steps the sled instead of jumping */
+        call_move_stock_scaled_radial(spiraldrive_position_inward, spiraldrive_position_magnitude);
+        if(spiraldrive_position_request == SPIRALDRIVE_POSITION_PUSH_Q)
+        {
+            firmware_acquisition_position_matched = 0;
+            firmware_acquisition_packet_countdown = SPIRALDRIVE_Q_PROBE_COUNTDOWN;
+            spiraldrive_position_result = call_acquire_q_packet();
+        }
+    }
+    /* the stock move leaves the post-move state and step-scale sampling for a stock acquisition that C4 does not run, */
+    /* C4 tracking runs in drive-control state 1 */
+    firmware_drive_control_state = 1;
+    firmware_radial_calibration_flags &= 0x7f;
+    /* the C4 idle loop had switched to state 3, which C4 leaves to the stock scheduler and its position acquisition */
+    firmware_media_state = 2;
+    firmware_acquisition_in_progress = 0;
+    spiraldrive_run_c4_media_coroutine1();
 }
 
 

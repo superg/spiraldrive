@@ -195,6 +195,36 @@ HD lead-in Q has TNO 0 and a running time whose minute reads as binary 150 or
 Frames to the program start are (151 - minute) * 4500 + 2175 - second * 75 -
 frame. The logo band reports TNO AA with SD lead-out absolute times.
 
+A recognition trace of a G104 trace build on one GD-ROM at 4x (2026-11-13)
+gives these positioning figures for the HD area:
+
+- The HD home, 550 sled steps outward of the inner limit, first reads Q
+  between frames 53600 and 64900.
+- A long move from there toward a target near frame 45000 lands between 307
+  tracks short and 65 tracks beyond it.
+- A five-step sled request through `MovePickupByScaledRadialDelta` at
+  `RAM:fd8380` moves the pickup by -36 to +165 tracks.
+- 9 of 65 moves ended without a Q packet. The Q wait at `RAM:fc8f04` then
+  fails after 3 s (`RAM:001205` reloads to 30) with acquisition result 6, and
+  the stock recovery homes and restarts the controller in about 4 s. A
+  one-step sled move 0.4 s into the wait, repeated three times, restored no
+  Q packet in three waits.
+- The acquisition gives one request 6 s (`RAM:001207` reloads to 60). Forward
+  play through the lead-in plus two sled corrections exceeds it.
+- The later-session lead-in search of `PositionPickupForAcquisition` at
+  `RAM:fc858f` steps inward by 200 scaled units and makes one more step after
+  the first lead-in Q packet. From frame 46500 it reads the TOC 4 to 159
+  tracks inside the lead-in.
+- `AcquireNextSessionLeadInToc` entered at its Q loop `RAM:fba877`, with the
+  pickup already in the HD lead-in, completes a nine-track session TOC within
+  30 frames.
+- `RAM:000e3f` cancels an acquisition only until `RAM:fba802` or `RAM:fba73c`
+  clears it on entry, and `RAM:fba802` then waits out the seconds countdown
+  `RAM:001203`.
+
+LCALL stores the low byte of its return address first. A near frame built
+that way for `RAM:fba6b3` returns there from `RAM:fba99f`.
+
 ## Reconstruction implications
 
 Preserve these concepts independently in C:

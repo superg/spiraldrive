@@ -161,6 +161,20 @@ EJMP 0FC87FCH
 ; a point 36 tracks before the target and play forward once within 1200 frames
 hd_move_hd:
 LCALL hd_seed_model
+; the settle of a C4 DREAMCAST enable ends on a Q packet of the HD lead-in with 450 frames left for its TOC,
+; every further sled move would risk the tracking pull-in, stock MOV A,#1 and RET report the position as reached
+MOV R11,EDATA 00FAEH
+CJNE A,#1,hd_move_position
+MOV R11,EDATA 0125AH
+ANL A,#8
+JZ hd_move_position
+LCALL hd_leadin_left
+CMP WR6,#6676
+JNC hd_move_position
+CMP WR6,#450
+JC hd_move_position
+EJMP 0FC231FH
+hd_move_position:
 MOV WR6,EDATA 00EDEH
 CMP WR6,#150
 JC hd_short_move
@@ -247,8 +261,9 @@ MOV WR6,#0FFFFH
 RET
 
 ; a C4 DREAMCAST enable in progress forces a second session whose program area starts at frame 45000,
-; the stock boundary acquisition gives up on its first positioning error, so the ordinary acquisition
-; first settles 0.1 mm outside the HD lead-in and the stock lead-in search starts from there
+; the stock boundary acquisition gives up on its first positioning error and the stock lead-in search steps
+; the sled inward twice, so the ordinary acquisition settles inside the HD lead-in, 60 tracks before its end,
+; and the stock session TOC loop reads on from there
 hd_session_two?:
 LCALL hd_enabling
 JNZ hd_session_force
@@ -270,7 +285,7 @@ PUSH R14
 MOV R14,#3
 hd_session_settle:
 MOV WR4,#0
-MOV WR6,#46500
+MOV WR6,#43900
 MOV EDATA 00E3BH,DR4
 CLR A
 MOV EDATA 00E3FH,R11
@@ -278,14 +293,60 @@ MOV A,#4
 MOV EDATA 00E44H,R11
 ECALL 0FC818BH
 DEC A
-JZ hd_session_settled
+JZ hd_session_read
+; a cancelled acquisition ends the attempts
+MOV R11,EDATA 00E3FH
+JNZ hd_session_search
 DEC R14,#1
 JNE hd_session_settle
-hd_session_settled:
+; without a settled position the stock lead-in search starts from wherever the pickup is
+hd_session_search:
 POP R14
+LCALL hd_session_setup
+hd_session_stock:
+EJMP 0FBA6B0H
+hd_session_read:
+POP R14
+LCALL hd_session_setup
+; the entry below is the one of a pressed disc
+MOV R11,EDATA 01006H
+ORL R11,EDATA 01008H
+JNZ hd_session_stock
+; LCALL stores the low byte of its return address first
+LCALL hd_session_order
+hd_session_order:
+POP R7
+POP R6
+MOV WR4,#WORD0 hd_session_order
+CMP R7,R4
+JNE hd_session_stock
+; stock FBA802 from its prologue to its Q loop at FBA877, without the lead-in search before it, the frame
+; returns to FBA6B3 as from the LCALL at FBA6B0
+MOV R7,#0B3H
+PUSH R7
+MOV R7,#0A6H
+PUSH R7
+PUSH WR14
+CLR A
+MOV EDATA 00E3FH,R11
+MOV EDATA 01259H,R11
+MOV EDATA 0FC18H,R11
+MOV R11,EDATA 0FC24H
+ANL A,#0FCH
+MOV EDATA 0FC24H,R11
+MOV WR4,#01000H
+MOV WR6,#0
+MOV EDATA 00E3BH,DR4
+MOV A,#15
+MOV EDATA 01203H,R11
+XRL R15,R15
+XRL R14,R14
+EJMP 0FBA877H
+
+; stock next-session setup from FBA66F
+hd_session_setup:
 MOV A,#3
 MOV EDATA 00FAEH,R11
-; stock next-session setup from FBA66F
 MOV R11,EDATA 012BEH
 ORL A,#4
 MOV EDATA 012BEH,R11
@@ -301,7 +362,7 @@ MOV EDATA 012C9H,R11
 MOV R15,#3
 MOV A,#4
 MOV EDATA 00E44H,R11
-EJMP 0FBA6B0H
+RET
 
 ; C entry: stock recognition starts from the CD model
 spiraldrive_restore_cd_radial_model?:
