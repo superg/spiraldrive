@@ -101,3 +101,29 @@ mid-scale 127 and `SFR:D8` its peak-held envelope:
   18 ms gap between strings.
 - A C4 READ of 2738 lead-in frames with `E2 = 0x12` and the converter running
   returned 0 to 5 C2-flagged frames, against 0 to 4 with the default selection.
+
+## Wobble and subcode timing in C4 frames
+
+Runtime evidence from a PX-W5224A running MONT 1.04 with a SpiralDrive debug
+payload, 2026-11-16, on two recorded CD-Rs from different writers, a 13-track
+disc with its lead-out at 36:13:57 and a one-track disc with its lead-out at
+27:00:17.
+The scripts and captures are in `out/agent-tests/wbl-offset/`.
+
+- Controller ports `RAM:01802B..01802D` hold the BCD minutes, seconds, and
+  frames of the last decoded ATIP frame. During C4 capture they advance once
+  per frame in the ATIP operating mode and in the normal mode, with bit 2 of
+  port `0x8003` set or clear. `RAM:01802A` read `0xC0` or `0xC7` meanwhile, with
+  occasional `0x40` or `0x47`.
+- The acquisition loop polled the ports and stamped each change on the frame
+  clock of the wobble sampler. Taking a change as the end of the ATIP frame it
+  names, the pickup is at N + 2.08 sectors when the frame that carries subcode
+  address N opens. Its 24 WBL slots cover N + 2.08 to N + 3.08.
+- On the first disc six captures of 276 to 690 frames at 4x gave medians of
+  2.085 to 2.094 sectors. On the second disc six captures of 690 frames at
+  three radii gave 2.073 to 2.080. 90% of the frames lie within 0.025 of the
+  median, and both operating modes agree.
+- On the first disc the median stayed between 2.087 and 2.093 while the
+  spindle slowed from 7.5x to 4x, and moved from 2.088 to 2.114 during one
+  acceleration from 4.2x to 10.6x.
+- With SET CD SPEED at 176 kB/s the capture still ran at 302 frames per second.

@@ -34,7 +34,10 @@ Slot N covers the Nth 24th of the time from the previous frame event to this
 one, and each byte is the mean distance of the wobble carrier from mid-scale,
 near 10 without carrier and near 100 with it. On a PlayStation disc the
 lead-in carrier is keyed with the SCEx characters, 7.2 slots per bit with
-carrier present as a 0 bit.
+carrier present as a 0 bit. The subcode of a frame is older than its wobble.
+Measured against ATIP on two recorded CD-Rs at 4x, the WBL field of the
+frame that carries subcode address N covers disc positions N + 2.08 to
+N + 3.08 sectors, 50 slots later.
 
 The Keil C251 build produces `payload/c4.hex` and `payload/c4.map`.
 The Rust `fwpatch-plextor` tool packages them using the static
