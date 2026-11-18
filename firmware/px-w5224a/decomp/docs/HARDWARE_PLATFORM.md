@@ -127,3 +127,162 @@ The scripts and captures are in `out/agent-tests/wbl-offset/`.
   spindle slowed from 7.5x to 4x, and moved from 2.088 to 2.114 during one
   acceleration from 4.2x to 10.6x.
 - With SET CD SPEED at 176 kB/s the capture still ran at 302 frames per second.
+
+## Controller register pages
+
+Port `0x8002` bit 3 selects a second register page for the ports at
+`RAM:018000..0180ff`. Stock code keeps the port value in `RAM:000fca`, sets the
+bit with `ORL A,#0x8`, writes the paged registers, and clears bits 4..3 with
+`ANL A,#0xe7`, as in the controller initialization at `RAM:fdbc83`. No stock
+code sets bit 4.
+
+Page 1 values written by the initialization at `RAM:fdbc83`:
+
+| Port | Value |
+|---|---|
+| `0x8001` | `0x71` |
+| `0x8008`, `0x8009` | `0x41`, `0x00` |
+| `0x800A` | `0xA0` |
+| `0x800B` | `0xD2` |
+| `0x800C` | `0x7F`, then `0xFF` |
+| `0x800F` | `0x04` |
+| `0x8023` | `0x10` |
+| `0x8031` | `0x40` when `RAM:001158` is 5 |
+| `0x803A` | `0x83` |
+| `0x806E` | `0x02` |
+
+The routine at `RAM:fab693`, called from `RAM:f8748e`, `RAM:fd9661`, and
+`RAM:fdd897`, rewrites page 1 `0x800A` to `0x00`, `0xF0`, `0xF1`, or `0xB0` and
+`0x803A` to `0x80` or `0x42`, and writes page 1 ports `0x80C0..0x80C3` and
+`0x80CF`. On page 0 ports `0x8007..0x8009` and `0x800A..0x800C` hold buffer
+addresses.
+
+Runtime evidence from a PX-W5224A running MONT 1.04 with a SpiralDrive debug
+payload, 2026-11-16, on a pressed one-track Mode 2 disc at operating code 4.
+The debug payload writes and reads paged ports with interrupts disabled. The
+scripts and captures are in `out/agent-tests/circ/`.
+
+- Page 1 reads return 0 for ports `0x8000..0x803F`, `0x8060..0x806F`, and
+  `0x80C0..0x80CF`, except `0x8002` (the port value with bit 3 set), `0x800E`
+  (`0x88`), `0x8031` (`0x80`), and `0x80C0` (`0x05` during a capture).
+- Page 0 reads of `0x8009..0x800D` and `0x8034..0x8038` change continuously
+  during a capture.
+- Page 1 values persist across stock D8 reads and C4 captures.
+- In C4 frames the sector sync starts 128 bytes into the main data of the
+  frame whose Q address names the sector. With bit 7 of page 1 `0x800A` clear
+  (`0x00` or `0x20`) at capture start, it starts at 124 bytes and the data is
+  otherwise identical, with the EDC of every sector valid. A stock D8 read in
+  that state failed once with 03/02/00.
+- Setting bit 7 again during a running capture left one 16-bit word of every
+  four displaced by 8 bytes until the capture was restarted.
+- Changing any other single bit of page 1 `0x800A` (from `0xA0`) or `0x803A`
+  (from `0x83`) before a capture of 184 frames left the sync position, the EDC
+  of all sectors, and the C2 flags unchanged.
+- Writing `0xD3` to page 1 `0x800B` before a capture stopped the drive from
+  answering host commands, including TEST UNIT READY, until a power cycle.
+- One C4 pass over the disc at 4x flagged C2 in 45 of 105087 frames, in
+  clusters around LBA 13200 to 17900, 31500 to 34500, and 100700 to 101500.
+  From LBA 33000 to 34500 about 14% of the Q packets fail their CRC, against
+  3% near LBA 5000.
+- Over LBA 33000 to 34500, captures of 1518 frames gave 10 to 17 sectors with
+  a wrong EDC in nine stock passes. The same range resulted with every single
+  bit of page 1 `0x800A` and `0x803A` changed, with `0x800A` at `0x00`, `0xF0`,
+  and `0xF1`, with `0x803A` at `0x42`, and with `0x8031` at `0x40`.
+- Page 0 reads of `0x8034..0x8035` and `0x8037..0x8038` advance by a fixed
+  step per frame in clean and damaged areas alike.
+
+The page 1 values at `0x8001` and `0x8008..0x800C` decode consistently under
+the register definitions of the Sanyo LC8951 CD-ROM decoder, with `0x800A` as
+CTRL0 (decoder and sector ECC requests) and `0x800B` as CTRL1 (sync insertion,
+sync detection, descrambling off). This is an inference from the values. That
+decoder receives data after CIRC, which agrees with the damaged-area result.
+Source: [LC8950/LC8951 design manual](https://www.mirrorservice.org/sites/www.bitsavers.org/pdf/sony/cdrom/CDU535-88_SLCD/LC8950_LC8951_Design_Manual.pdf).
+
+## Decoder statistics readout
+
+Firmware evidence from MONT 1.04. `CaptureEightChannelMeasurementInputsAndStatus`
+at `RAM:fa8382`, called from the Q packet interrupt at `RAM:fcfce6`, runs while
+bit 0 of `RAM:00105c` is set. Through the ready-wait read at `RAM:f8a803` it
+reads port `0x8083` five times into `RAM:001067..00106b` and port `0x8084` four
+times into `RAM:00106c..00106f`. `RAM:fa84c4` sums the first eight values over
+75 frames into `RAM:001087..001096` with the window start in `RAM:001083`, and
+vendor command F3 returns the sums. `RAM:fbe5e5` sets the bit.
+
+Runtime, PX-W5224A with a debug payload on 2026-11-17, pressed Mode 2 disc at
+4x, operating code 4:
+
+- The Q packet interrupt does not run during a C4 capture. `RAM:00105c` reads
+  `0x08`. With bit 0 set by hand it becomes `0x0d` and the value bytes stay zero.
+- Read from the capture loop after the ready wait on bit 5 of port `0x8015`,
+  the two ports return per-sector counters of the CIRC decoder. A new set is
+  latched once per sector near the C4 frame event, and the read sequence
+  restarts with it. Reads at wobble slots 2, 8, 14 and 20 of a frame return the
+  same set.
+- With an uncorrectable C2 count in a frame, the C2 bits are in the same C4
+  frame or the one before it.
+- With the decoder unlocked every frame carries C2 bits and the first value of
+  `0x8083` reads about 24.
+
+| Port, read | Counter per sector | Basis |
+|---|---|---|
+| `0x8083`, 1 | C1 frames with errors (BLER) | equals the sum of reads 2 to 4 in 1259 of 1262 frames |
+| `0x8083`, 2 | C1 uncorrectable (E31) | C2 corrections follow where it is high |
+| `0x8083`, 3 and 4 | C1 corrected, two classes | inference, E21 then E11 is a hypothesis |
+| `0x8083`, 5 | unresolved, 0 to 2 | nonzero mostly where read 2 is 5 or more |
+| `0x8084`, 1 | C2 uncorrectable (E32) | nonzero in 9 of 1262 frames, at the frames with C2 bits |
+| `0x8084`, 2 | C2 double corrections (E22) | inference, falls in the weaker mode below |
+| `0x8084`, 3 | C2 single corrections (E12) | inference, rises in the weaker mode below |
+| `0x8084`, 4 | C2 total | equals the sum of reads 1 to 3 in 993 frames and exceeds it in 266 |
+
+Stock sums the five values of `0x8083` and the first three of `0x8084`.
+
+| Area | BLER | E31 | read 3 | read 4 | E32 | E22 | E12 | C2 total |
+|---|---|---|---|---|---|---|---|---|
+| LBA 5000, 166 frames | 1.75 | 0.49 | 0.50 | 0.76 | 0.00 | 0.09 | 3.95 | 4.06 |
+| LBA 33400 to 34900, 1262 frames | 3.20 | 1.61 | 0.64 | 0.95 | 0.02 | 2.73 | 11.79 | 16.59 |
+
+### DSP port 0x8082
+
+Stock writes `0xB0`, or `0x90` when `RAM:000e43` is 1, through the ready-wait
+write at `RAM:f8a7dc`. A read returns status bits instead of the written value.
+Each trial wrote one value during a capture over LBA 33500 to 33850, compared
+356 frames and restored `0xB0`.
+
+| Bits | Value | Result |
+|---|---|---|
+| 7 | cleared | no change |
+| 6 | set | frame delivery stops and BLER reads 0 until the bit is cleared |
+| 5 | cleared | the decoder loses lock at 4x and recovers with the bit |
+| 4 | cleared | all five reads of `0x8083` return BLER and `0x8084` returns zeros, the data is unchanged |
+| 3, 2 | set | no change |
+| 1:0 | 10 | weaker C2 correction in six trials, E22 2.0 to 2.5, E12 16.0 to 17.3, 6 to 10 sectors with a wrong EDC |
+| 1:0 | 00, 01, 11 | E22 3.0 to 4.1, E12 12.7 to 14.4, 0 to 6 sectors with a wrong EDC in 16 trials |
+
+Ports `0x8085` (`0x00`, `0xC0`, `0x81` against `0x80`), `0x8086` (`0x80`
+against `0x00`), `0x8087` (`0x00` against `0x80`), `0x8088` (`0xAC` against
+`0x00`) and `0x808A` (`0x01` against `0x00`) changed neither the counters nor
+the data. In every trial that delivered frames the main data was corrected
+sector data.
+
+### DSP ports 0x8090 to 0x80AE
+
+Same method on 2026-11-17, one bit changed per trial for 138 frames, stock
+value restored. Operating code 4 writes `0x8090..0x8097` from the profile at
+`RAM:ff851e` (`06 00 70 F6 23 A4 B7 C0` in port order), and these ports read
+back the written values.
+
+| Port | Stock | Result |
+|---|---|---|
+| `0x8090`, `0x8091`, `0x8092`, `0x8096`, `0x809E`, `0x80AE` | `0x06`, `0x00`, `0x70`, `0xB7`, `0x80`, `0x2B` | no change on any bit |
+| `0x8093` | `0xF6` | bits 4 and 5 cleared raise the error counters, 6 to 7 sectors with a wrong EDC |
+| `0x8094` | `0x23` | bits 0, 1 cleared or bit 3 set lose lock, bit 5 cleared stops frame delivery, bits 2 and 4 set shift the stream |
+| `0x8095` | `0xA4` | bits 0 to 3 shift the stream |
+| `0x8097` | `0xC0` | bits 6 and 7 cleared raise the error counters, bit 7 gives 11 sectors with a wrong EDC |
+| `0x809B` | `0x0C` | bit 1 set replaces the main data with the repeating bytes `FD 5B 02 3E`, constant subcode, 98 uncorrectable frames per sector at both stages |
+| `0x809D` | `0x43` | bit 3 set loses lock |
+| `0x809F` | `0x30` | bit 3 set loses lock, bit 4 cleared keeps sector sync with C2 bits in every frame and a wrong EDC in every sector |
+
+Each stream shift moves the sector sync inside the C4 frame by a multiple of 24
+bytes. Lock returned after every trial, at the latest with the next D8
+positioning. In every trial that delivered frames the main data was sector data
+after CIRC.
