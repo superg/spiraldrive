@@ -39,6 +39,11 @@ Measured against ATIP on two recorded CD-Rs at 4x, the WBL field of the
 frame that carries subcode address N covers disc positions N + 2.08 to
 N + 3.08 sectors, 50 slots later.
 
+C4 SEEK, REWIND and READ on pressed media run at the SET CD SPEED request up
+to 8x. A request below 8x runs at 4x and any other at 8x, which delivers 600
+frames per second. Recordable media run at 4x. At 8x about 3% of the SCEx
+strings in WBL decode with a wrong character, against 0.3% at 4x.
+
 The Keil C251 build produces `payload/c4.hex` and `payload/c4.map`.
 The Rust `fwpatch-plextor` tool packages them using the static
 [mont-104.json](../mont-104.json) definition, which owns the `G104` revision,

@@ -182,6 +182,80 @@ there is no need to posit a host-output `memset` in the D8 handler.
 
 Separate buffered code pre-clears C2 slots with `0x126` zero bytes.
 
+## Read speed selection and the 4x cap
+
+SET CD SPEED at `RAM:fc0789` maps the read speed in kB/s to the selected speed
+at `RAM:000c37`:
+
+| kB/s | Selected speed |
+|---|---|
+| below 701 with `RAM:000c86` bit 6 set | 1 |
+| below 1406 | 4 |
+| below 1759 | 8 |
+| below 4229 | 10 with `RAM:000c86` bit 6 set, otherwise 8 |
+| below 5640 | 24 |
+| below 7051 | 32 |
+| below 8462 | 40 |
+| higher | 52 with `RAM:000c88` bit 2 or `RAM:00faed` bit 2 set, otherwise 40 |
+
+`InitializeRawReadSpeedForCurrentDriveState` at `RAM:fbf67c` copies it to the
+current read speed at `RAM:000e46` and applies these ceilings in order: 24
+unless `RAM:00fbec` is 1, 8 for `RAM:001008` equal to 2 or 32 for other media
+when the raw format index is nonzero, 4 with `BITS:000e` set, 4 with
+`SpecialRawReadMode` set, 4 with `RAM:000c85` bit 1 clear, and 8 once
+`RAM:0015e2` reaches 10.
+
+`RAM:fc8d16` turns the speed into the operating code at `RAM:000e43`: 1, 4,
+and 8 map to themselves, 10 and 24 to `0x18`, 32 to `0x20`, 40 to `0x28`, and
+52 to `0x34`. Any other value ends in the endless loop at `RAM:fc8d74`.
+`ConstrainCurrentOperatingCodeForTransition` at `RAM:fc8d77` raises the code
+in stages, from 1 to at most 4 and from 4 to at most 8 in one call.
+
+Of the 20 instructions that read `SpecialRawReadMode`, `RAM:fbf6de` is the
+only one that sets a speed. A static review of the others found the D8
+admission test, target selection, Q and address comparison bypasses, the
+warm-up count, and port `0x8005` values, without a timing constant, PLL
+setting, or spindle setting.
+The sled push and its Q waits count time in `RAM:001205` and `RAM:001207`
+independently of the operating code. The motive for the 4x cap is not
+established by the firmware.
+
+Runtime evidence from a PX-W5224A running MONT 1.04 with a SpiralDrive debug
+payload whose C4 speed ceiling is set from the host, 2026-11-18, on a pressed
+PlayStation disc with its lead-out at LBA 273265. The scripts and logs are in
+`out/agent-tests/c4-speed/`. Data identity compares sectors, or audio frames
+by Q address, with a 4x capture of the same range.
+
+| Code | Area | Frames per second | Result |
+|---|---|---|---|
+| 8 | lead-in from REWIND to LBA 800 | 603 | identical data, no C2, 10682 of 10718 Q valid |
+| 8 | LBA 100000 | 601 | identical data, no C2 |
+| 8 | LBA 255000 | 601 | identical data, no C2 |
+| `0x18` | LBA 100000 | 1210 | identical data, no C2 |
+| `0x18` | LBA 255000 | above 1312 | identical data, buffer full after 0.86 s |
+| `0x20` | lead-in from REWIND to LBA 800 | 979 rising to 1065 | identical data, no C2, 11765 of 11799 Q valid |
+| `0x20` | LBA 100000 | 1626 | identical data, buffer full after 0.9 s with wobble sampling |
+
+- Codes 4 and 8 hold their frame rate across the disc. Codes `0x18` and `0x20`
+  rise with the radius.
+- C4 READ transfers at most about 1115 frames per second with one frame per
+  command, 1310 to 1360 with 4 or 23 frames, and at least 1626 with the wobble
+  sampling of the acquisition loop skipped. The raw ring holds 512 frames
+  with its high-water mark at 506.
+- Stock D8 with 23 frames per command at code `0x20` from LBA 200000 delivered
+  2047 frames per second while its queue grew and one reacquisition followed.
+  With one frame per command it delivered 720 with the queue repeatedly at
+  506.
+- C4 SEEK jumps of 50 and 500 complete within 0.05 s at codes 4, 8, and
+  `0x18`. C4 REWIND takes 1.5 s at code 4 and 0.7 to 1.8 s at code 8. With a
+  24x request it ended with 0B/2E/00 after 40 s in three runs, and with a 32x
+  request it took 22 s in one run and ended with 0B/2E/00 in another.
+- The SCEx strings in the WBL field of the lead-in decode at code 4 (623 found
+  for 616 expected) and at code 8 (552 for 563). None decode at code `0x20`.
+- A Redumper spiral dump of the whole disc at code 8 returned 285029 frames
+  in 475 s without a failed READ or C2, with 347 invalid Q. From REWIND to LBA
+  20000 it counted 48 to 49 invalid Q at code 4 and 51 to 55 at code 8.
+
 ## GD-ROM HD area
 
 Sega GD-ROM Format Specification 1.32, figure 2-1, places the SD program at

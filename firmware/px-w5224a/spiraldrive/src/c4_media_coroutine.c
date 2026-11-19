@@ -19,9 +19,9 @@ void initialize_c4_speed(void) reentrant
 {
     firmware_operating_code_selection = 1;
     call_stock_initialize_raw_read_speed();
-    /* retain D8's lead-in speed ceiling without enabling its positioning or subcode policy */
-    if(firmware_operating_code_limit > 4)
-        firmware_operating_code_limit = 4;
+    /* follow the host speed up to 8x, the highest CLV code, since the CAV codes above it outrun the host transfer of a stream that never repositions */
+    if(firmware_operating_code_limit > 8)
+        firmware_operating_code_limit = 8;
     firmware_operating_code_candidate = firmware_operating_code_limit;
     firmware_raw_read_speed_limit = firmware_operating_code_limit;
     firmware_read_operating_code_override = 0;

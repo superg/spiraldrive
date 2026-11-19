@@ -13,8 +13,8 @@
 /* eight reads span one carrier period at 1x and several at 4x */
 #define WOBBLE_READS 8
 #define WOBBLE_READS_SHIFT 3
-/* frame periods outside 1.6..22 ms come from a stalled loop or a missed event and keep the previous slot width */
-#define WOBBLE_PERIOD_MINIMUM 3000
+/* frame periods outside 1.1..22 ms come from a stalled loop or a missed event and keep the previous slot width */
+#define WOBBLE_PERIOD_MINIMUM 2000
 #define WOBBLE_PERIOD_MAXIMUM 40000
 /* nominal frame periods in Timer0 counts until the first one is measured */
 #define WOBBLE_PERIOD_4X 6030
@@ -51,7 +51,7 @@ void start_wobble_capture(void) reentrant
     spiraldrive_wobble_tick = firmware_timer_ticks;
     spiraldrive_wobble_time = read_timer0();
     spiraldrive_wobble_elapsed = 0;
-    spiraldrive_wobble_slot_width = (firmware_operating_code == 1 ? WOBBLE_PERIOD_4X * 4 : WOBBLE_PERIOD_4X) / SPIRALDRIVE_WOBBLE_SLOTS;
+    spiraldrive_wobble_slot_width = WOBBLE_PERIOD_4X * 4 / firmware_operating_code / SPIRALDRIVE_WOBBLE_SLOTS;
     spiraldrive_wobble_event_pending = 0;
     spiraldrive_wobble_next_slot = 0;
     spiraldrive_wobble_level = 0;

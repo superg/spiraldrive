@@ -166,7 +166,7 @@ SpiralDrive is the custom PX-W5224A firmware in `firmware/px-w5224a/spiraldrive/
 - For ringed discs, prioritize continuous forward capture through unreadable areas without repositioning. Valid data inside the rings is not required.
 - Buffer-full handling stops raw acquisition while retaining queued frames and normal servo control. Drain the frames and report continuity lost once before returning any post-gap frames. The following READ may start a new stream without an explicit recovery operation. SEEK discards the queue and pending gap. Do not add an inactivity timer for this behavior.
 - After C4 capture stops, reuse the stock D8 idle speed policy and countdown while preserving queued frames and avoiding stock position acquisition.
-- Cap C4 movement and capture at the stock D8 lead-in 4x ceiling, preserving lower native limits and the saved host speed request. Apply and settle speed before nonzero SEEK, REWIND, and new READ acquisition. SET CD SPEED occurs only before C4 startup, not during a dump.
+- C4 movement and capture on pressed media follow the host speed request up to 8x, the highest CLV operating code, preserving lower native limits and the saved host speed request. The CAV codes from 24x outrun the host transfer of about 1100 frames per second, which a stream that never repositions cannot absorb, and they time out REWIND. Apply and settle speed before nonzero SEEK, REWIND, and new READ acquisition. SET CD SPEED occurs only before C4 startup, not during a dump.
 - Validate C4 movement with C4 SEEK/REWIND/READ and raw-sector sub-Q. Do not mix stock D8 reads into the measurement sequence.
 
 ### DREAMCAST
@@ -183,6 +183,7 @@ SpiralDrive is the custom PX-W5224A firmware in `firmware/px-w5224a/spiraldrive/
 ### Stock code calls
 
 - Do not call stock routines that yield coroutine 1, such as HOME RAM:fb084e, pickup move RAM:fd07de and its finalizer RAM:fd0ecf, from a coroutine-0 SCSI handler. Use a copy that yields through YieldCoroutine0 RAM:fee529 or run the work in coroutine 1.
+- Keep the read speed at RAM:000e46 within 1, 4, 8, 10, 24, 32, 40, and 52. The stock code selection at RAM:fc8d16 loops forever on any other value.
 - Keep custom state that must survive a stock coroutine resume or yield in an explicitly initialized memory byte, never in a register or automatic local. ResumeCoroutineN and YieldCoroutineN do not restore DR12 (R12..R15).
 
 ## Writing style
