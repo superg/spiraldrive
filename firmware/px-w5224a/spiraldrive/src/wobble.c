@@ -43,6 +43,9 @@ static u16 read_timer0(void) reentrant
 
 void start_wobble_capture(void) reentrant
 {
+    if(spiraldrive_stream_wobble == 0)
+        return;
+
     call_write_controller_parameter(WOBBLE_MONITOR_SELECTION);
     firmware_sampler_control = 0;
     firmware_sampler_control = WOBBLE_SAMPLER_MODE;
@@ -72,6 +75,9 @@ void sample_wobble(void) reentrant
     u8 sample;
     u8 i;
 
+    if(spiraldrive_stream_wobble == 0)
+        return;
+
     /* the envelope is the mean distance of the carrier samples from mid-scale */
     for(i = 0; i < WOBBLE_READS; ++i)
     {
@@ -95,8 +101,9 @@ void sample_wobble(void) reentrant
         since_event = now - spiraldrive_wobble_event_time;
         if(now < spiraldrive_wobble_event_time)
             since_event += FIRMWARE_TIMER0_TICK_COUNTS;
-        while(since_event + FIRMWARE_TIMER0_TICK_COUNTS <= delta)
-            since_event += FIRMWARE_TIMER0_TICK_COUNTS;
+        /* whole ticks only, a loop that adds them wraps the 16-bit sum and never ends with interrupts masked once the pass took 35 ms */
+        if(delta > since_event)
+            since_event += (delta - since_event) / FIRMWARE_TIMER0_TICK_COUNTS * FIRMWARE_TIMER0_TICK_COUNTS;
         period = spiraldrive_wobble_elapsed + delta - since_event;
         if(period >= WOBBLE_PERIOD_MINIMUM && period <= WOBBLE_PERIOD_MAXIMUM)
             spiraldrive_wobble_slot_width = period / SPIRALDRIVE_WOBBLE_SLOTS;
@@ -123,10 +130,14 @@ void sample_wobble(void) reentrant
 
 void close_wobble_frame(void) reentrant
 {
-    volatile u8 far *record = wobble_record();
+    volatile u8 far *record;
     u8 i;
 
+    if(spiraldrive_stream_wobble == 0)
+        return;
+
     /* slots the loop did not reach hold the last level */
+    record = wobble_record();
     for(i = spiraldrive_wobble_next_slot; i < SPIRALDRIVE_WOBBLE_SLOTS; ++i)
         record[i] = spiraldrive_wobble_level;
     spiraldrive_wobble_next_slot = 0;
@@ -137,6 +148,9 @@ void close_wobble_frame(void) reentrant
 
 void stop_wobble_capture(void) reentrant
 {
+    if(spiraldrive_stream_wobble == 0)
+        return;
+
     firmware_sampler_control = 0;
     call_restore_controller_monitor();
     /* frames queued while the loop is not sampling carry zeros */

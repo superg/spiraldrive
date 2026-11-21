@@ -88,10 +88,13 @@ static u8 wait_for_seek_speed(void) reentrant
 
 /* a sled step waits seconds for the servo to settle without Q, and the whole command stays below the 50 s Redumper command timeout */
 #define SPIRALDRIVE_POSITION_TICKS (40000000 / FIRMWARE_TIMER_TICK_US)
+#define SPIRALDRIVE_REWIND_APPROACH_STEP 200
 #define SPIRALDRIVE_REWIND_ESCAPE_STEP 100
-#define SPIRALDRIVE_REWIND_JUMP_STEP 50
 #define SPIRALDRIVE_REWIND_PUSH_STEP 30
 #define SPIRALDRIVE_REWIND_RETREAT_STEP 8
+/* Q returns within two retreat steps while the servo holds */
+#define SPIRALDRIVE_REWIND_RETREAT_LIMIT 4
+#define SPIRALDRIVE_REWIND_RESTART_LIMIT 2
 
 
 /* run one positioning request on coroutine 1, which clears the acquisition flag when done, and return its result */
@@ -189,6 +192,7 @@ static void finish_movement(void) reentrant
 static void rewind_pickup(void) reentrant
 {
     u16 elapsed = 0;
+    u8 restarts = 0;
 
     if(firmware_media_mode != 0)
     {
@@ -202,27 +206,52 @@ static void rewind_pickup(void) reentrant
         return;
     }
 
-    /* controller jumps fail inward of the sensor, so step out of a previous start there */
-    while(firmware_sense_key == 0 && firmware_pickup_home_input == 0)
-        run_position_request(SPIRALDRIVE_POSITION_PUSH, 0, SPIRALDRIVE_REWIND_ESCAPE_STEP, &elapsed);
     for(;;)
     {
-        u8 start_tick = firmware_timer_ticks;
+        u8 result = 1;
+        u8 late = 0;
+        u8 retreats = 0;
 
-        if(firmware_sense_key != 0 || spiraldrive_move_pickup(SPIRALDRIVE_REWIND_JUMP_STEP, 1) != 0)
-            break;
-        elapsed += (u8)(firmware_timer_ticks - start_tick);
-        if(elapsed >= SPIRALDRIVE_POSITION_TICKS)
+        /* stock acquires a position packet between a speed change and a move, and sled steps taken right after the change lose the servo lock, */
+        /* without RAM:0011ef bit 1 the stock wait fails at once and sets bit 2 */
+        if(restarts == 0 && (firmware_radial_calibration_flags & 2) != 0)
+            run_position_request(SPIRALDRIVE_POSITION_Q, 0, 0, &elapsed);
+        /* chained controller jumps overrun and lose the servo lock, so the sled steps to the sensor like the stock long moves */
+        while(firmware_sense_key == 0 && firmware_pickup_home_input != 0)
+            run_position_request(SPIRALDRIVE_POSITION_PUSH, 1, SPIRALDRIVE_REWIND_APPROACH_STEP, &elapsed);
+        /* start the search for the first pits at the outer edge of the sensor */
+        while(firmware_sense_key == 0 && firmware_pickup_home_input == 0)
+            run_position_request(SPIRALDRIVE_POSITION_PUSH, 0, SPIRALDRIVE_REWIND_ESCAPE_STEP, &elapsed);
+        /* a servo without lock (RAM:0180f8 bit 0 clear) stays that way under C4 and fails every Q wait at once, so restart it here over the pits */
+        if(restarts != 0 || (firmware_controller_port_80f8 & 1) == 0)
         {
-            spiraldrive_report_c4_failure(SPIRALDRIVE_SENSE_ABORTED_COMMAND, SPIRALDRIVE_ASC_INSUFFICIENT_TIME);
-            break;
+            run_position_request(SPIRALDRIVE_POSITION_RESTART, 0, 0, &elapsed);
+            if((firmware_radial_calibration_flags & 2) != 0)
+                run_position_request(SPIRALDRIVE_POSITION_Q, 0, 0, &elapsed);
         }
+        /* the first lead-in pits lie inward of the sensor, so step in until Q is lost or comes late twice in a row, */
+        /* because at the innermost tracks every step loses tracking and each new lock risks the servo */
+        while(firmware_sense_key == 0 && result != 0 && late < 2)
+        {
+            result = run_position_request(SPIRALDRIVE_POSITION_PUSH_Q, 1, SPIRALDRIVE_REWIND_PUSH_STEP, &elapsed);
+            late = result == SPIRALDRIVE_POSITION_LATE_Q ? late + 1 : 0;
+        }
+        /* after a lost Q step back out until it returns */
+        while(firmware_sense_key == 0 && result == 0 && retreats < SPIRALDRIVE_REWIND_RETREAT_LIMIT)
+        {
+            result = run_position_request(SPIRALDRIVE_POSITION_PUSH_Q, 0, SPIRALDRIVE_REWIND_RETREAT_STEP, &elapsed);
+            ++retreats;
+        }
+        if(firmware_sense_key != 0 || result != 0)
+            return;
+        if(restarts == SPIRALDRIVE_REWIND_RESTART_LIMIT)
+        {
+            spiraldrive_report_c4_failure(SPIRALDRIVE_SENSE_HARDWARE_ERROR, SPIRALDRIVE_ASC_TRACK_FOLLOWING_ERROR);
+            return;
+        }
+        /* the servo lost its lock or does not lock again, so the next pass restarts it */
+        ++restarts;
     }
-    /* the first lead-in pits lie inward of the sensor, so step in until Q is lost and back out until it returns */
-    while(firmware_sense_key == 0 && run_position_request(SPIRALDRIVE_POSITION_PUSH_Q, 1, SPIRALDRIVE_REWIND_PUSH_STEP, &elapsed) != 0)
-        ;
-    while(firmware_sense_key == 0 && run_position_request(SPIRALDRIVE_POSITION_PUSH_Q, 0, SPIRALDRIVE_REWIND_RETREAT_STEP, &elapsed) == 0)
-        ;
 }
 
 
@@ -257,8 +286,10 @@ void handle_scsi_opcode_c4(void) reentrant
         }
         finish_movement();
     }
-    else if(cdb->operation == SPIRALDRIVE_OPERATION_READ)
+    else if(cdb->operation == SPIRALDRIVE_OPERATION_READ || cdb->operation == SPIRALDRIVE_OPERATION_Q_WOBBLE)
     {
+        u8 wobble = cdb->operation == SPIRALDRIVE_OPERATION_Q_WOBBLE;
+
         if(cdb->timeout_ms == 0 || cdb->value <= 0)
         {
             fail(SPIRALDRIVE_SENSE_ILLEGAL_REQUEST, SPIRALDRIVE_ASC_INVALID_FIELD_IN_CDB);
@@ -270,6 +301,11 @@ void handle_scsi_opcode_c4(void) reentrant
             spiraldrive_report_c4_failure(SPIRALDRIVE_SENSE_NOT_READY, SPIRALDRIVE_ASC_BECOMING_READY);
             return;
         }
+
+        /* only a Q_WOBBLE stream samples the wobble, so the other frame kind starts its own stream */
+        if(spiraldrive_stream_wobble != wobble)
+            stop_capture();
+        spiraldrive_stream_wobble = wobble;
 
         /* force fresh C4 acquisition unless the previous command retained the C4 stream marker, since mode/format cannot distinguish a leftover D8 producer from a continuing C4 stream */
         if(firmware_read_cd_mode != 0 || (firmware_raw_read_options & SPIRALDRIVE_C4_STREAM_MARKER) == 0)
@@ -284,12 +320,6 @@ void handle_scsi_opcode_c4(void) reentrant
         {
             /* preserve the range failure while stopping capture */
             fail_transfer();
-            return;
-        }
-        if(firmware_read_completed_count != (u32)cdb->value)
-        {
-            /* guard against the completed count changing after the range returns */
-            fail(SPIRALDRIVE_SENSE_HARDWARE_ERROR, SPIRALDRIVE_ASC_INTERNAL_TARGET_FAILURE);
             return;
         }
         firmware_read_command_active = 0;

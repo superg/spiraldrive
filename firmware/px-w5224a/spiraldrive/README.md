@@ -19,17 +19,29 @@ C4 DREAMCAST disable reruns stock recognition and returns to the one-session
 TOC. A disc change or drive reset also ends the enabled state.
 
 C4 REWIND moves the pickup to the earliest readable point and returns without
-data. On pressed media this is the first lead-in pit, which lies inward of
-the home sensor. The pickup approaches the sensor with controller jumps,
-then the sled steps inward until Q packets stop and back outward until they
-return. On CD-R and CD-RW it is the ATIP address 45 s before the lead-in
+data. On pressed media these are the innermost lead-in tracks, which lie
+inward of the home sensor. After a Q packet confirms the movement speed, the
+sled steps inward to the sensor and back out to its edge, then inward until
+Q packets stop or come late twice in a row, and back outward after a stop
+until they return. Late packets mark the innermost tracks, where every step
+loses tracking. A servo that lost its lock is restarted at the sensor edge.
+On CD-R and CD-RW it is the ATIP address 45 s before the lead-in
 start, ahead of the power calibration area, reached with one stock position
 acquisition in the ATIP operating mode. The command ends within 40 s.
 C4 SEEK moves the pickup by one signed raw controller displacement and
 returns without data.
 
-C4 READ returns each captured frame as DATA (2352 bytes), C2 (294), SUB (96),
-SUBQ (12) and WBL (24). WBL is the wobble envelope of the frame in real time.
+C4 READ returns each captured frame as DATA (2352 bytes), C2 (294) and SUB
+(96). C4 Q_WOBBLE returns each captured frame as SUBQ (12), the Q packet the
+controller decoded, and WBL (24). The two operations take the same CDB fields
+and run on separate streams, so a command of the other kind starts a new
+stream at the pickup position. Only a Q_WOBBLE stream samples the wobble.
+A command takes any number of frames. When the stream stalls or the full
+capture buffer has drained, a command that already transferred frames ends
+GOOD with a short transfer and the next command reports the condition. The
+host drains READ at about 1500 frames per second with one frame per command
+and 1900 with 23.
+WBL is the wobble envelope of the frame in real time.
 Slot N covers the Nth 24th of the time from the previous frame event to this
 one, and each byte is the mean distance of the wobble carrier from mid-scale,
 near 10 without carrier and near 100 with it. On a PlayStation disc the
@@ -39,10 +51,19 @@ Measured against ATIP on two recorded CD-Rs at 4x, the WBL field of the
 frame that carries subcode address N covers disc positions N + 2.08 to
 N + 3.08 sectors, 50 slots later.
 
-C4 SEEK, REWIND and READ on pressed media run at the SET CD SPEED request up
-to 8x. A request below 8x runs at 4x and any other at 8x, which delivers 600
-frames per second. Recordable media run at 4x. At 8x about 3% of the SCEx
-strings in WBL decode with a wrong character, against 0.3% at 4x.
+C4 READ and Q_WOBBLE on pressed media run at the SET CD SPEED request, which
+stock maps to 4x below 1406 kB/s, 8x below 1759 kB/s, 8x or 10x below
+4229 kB/s, 24x below 5640 kB/s and 32x from there, under the stock raw-read
+ceilings. SEEK and REWIND run at that speed up to 8x. 8x is constant linear
+velocity and delivers 600 frames per second. 24x and 32x are constant angular
+velocity and deliver about 780 and 1050 frames per second at the lead-in,
+rising to 1800 and 2400 at the outer edge of a full disc. Recordable media
+run at 4x. At 8x about 3% of the SCEx strings in WBL decode with a wrong
+character, against 0.3% at 4x.
+
+The Q_WOBBLE CDB is `c4 05 TT TT NN NN NN NN 00 00 00 00` with the stall
+timeout `TT TT` in milliseconds and the frame count `NN NN NN NN`, like READ
+(`c4 02`).
 
 The Keil C251 build produces `payload/c4.hex` and `payload/c4.map`.
 The Rust `fwpatch-plextor` tool packages them using the static

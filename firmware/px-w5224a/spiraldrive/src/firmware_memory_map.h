@@ -207,6 +207,10 @@ extern volatile u8 near spiraldrive_position_inward;
 extern volatile u16 near spiraldrive_position_magnitude;
 /* 1 when the request ended with a position packet */
 extern volatile u8 near spiraldrive_position_result;
+/* 1 while the C4 stream belongs to Q_WOBBLE, which samples the wobble, and 0 for READ */
+extern volatile u8 near spiraldrive_stream_wobble;
+/* timer tick at the start of the Q packet wait of a positioning request */
+extern volatile u8 near spiraldrive_position_q_tick;
 extern volatile u8 xdata firmware_controller_port_8002;
 extern volatile u8 xdata firmware_controller_port_8003;
 extern volatile u8 xdata firmware_controller_port_8004;

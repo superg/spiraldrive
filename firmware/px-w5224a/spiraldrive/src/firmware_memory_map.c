@@ -194,6 +194,8 @@ volatile u8 near spiraldrive_position_request _at_ 0x16d4;
 volatile u8 near spiraldrive_position_inward _at_ 0x16d5;
 volatile u16 near spiraldrive_position_magnitude _at_ 0x16d6;
 volatile u8 near spiraldrive_position_result _at_ 0x16d8;
+volatile u8 near spiraldrive_stream_wobble _at_ 0x16d9;
+volatile u8 near spiraldrive_position_q_tick _at_ 0x16da;
 volatile u8 xdata firmware_controller_port_8002 _at_ 0x8002;
 volatile u8 xdata firmware_controller_port_8003 _at_ 0x8003;
 volatile u8 xdata firmware_controller_port_8004 _at_ 0x8004;

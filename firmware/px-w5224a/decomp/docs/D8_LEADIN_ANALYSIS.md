@@ -182,6 +182,47 @@ there is no need to posit a host-output `memset` in the D8 handler.
 
 Separate buffered code pre-clears C2 slots with `0x126` zero bytes.
 
+## Why D8 returns C2 one sector late
+
+Runtime evidence from a PX-W5224A running MONT 1.04 with the SpiralDrive
+payload, 2026-11-20, on the SD area of a pressed GD-ROM at 4x. The scripts are
+in `out/agent-tests/c2-shift/`.
+
+The controller cursor ports hold block start addresses that change at the
+frame event. In 359 samples taken between events of a C4 capture, and in 464
+during the read-ahead of stock D8 formats 0 and 8, every value was a whole
+number of blocks. With the main ring at block k they read:
+
+| Port | Value |
+|---|---|
+| `RAM:01800b..01800d` | main ring, block k |
+| `RAM:018008..01800a` | main ring, block k - 1 |
+| `RAM:018019..01801b` | C2 ring, block k - 1 |
+| `RAM:01801c..01801d` | subcode ring, slot k |
+
+State 7 of `ProcessControllerReadEvent` at `RAM:f90d22` builds the descriptor
+of internal format index 4 from the main cursor at `RAM:01800b`, the unchanged
+C2 cursor at `RAM:018019`, and the subcode slot minus one. Formats 0 to 3 take
+the main cursor from `RAM:018008`. The queued descriptors had the C2 block and
+the subcode slot one behind the main block in 506 of 506 C4 frames and 40 of
+40 stock D8 format 8 frames. The transfer at `RAM:fd72d9` then sends main from
+its cursor plus `0x110` and C2 from its cursor plus `0x22`, which is `0x110`
+divided by eight.
+
+A sector therefore carries the main data of block k and the flags of block
+k - 1. The measured C2 shift of 294 bytes on this drive places the flags of
+main block k in C2 block k at the matching offset, so the controller stores
+flags aligned with the data and the firmware pairing causes the lag. D8
+formats 0 and 2 returned the same main data as format 8 for LBA 300 to 303.
+
+State 4 of the same function corrects the C2 cursor by whole blocks. It
+subtracts the entry of the table at `RAM:ff95a1` for the format index, which
+holds 0, `0x498`, `0x126`, 0, and `0x372`. State 7 has no such correction.
+
+The main offset of one block plus `0x110` is 2624 bytes, about 109 frames of
+24 bytes. This matches the length of the CIRC de-interleaving delay between
+subcode and main data, which is an inference.
+
 ## Read speed selection and the 4x cap
 
 SET CD SPEED at `RAM:fc0789` maps the read speed in kB/s to the selected speed

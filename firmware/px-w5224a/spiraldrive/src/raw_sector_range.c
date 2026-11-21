@@ -77,26 +77,32 @@ static u8 poll_c4_host_transfer(void) reentrant
         return SPIRALDRIVE_C4_POLL_FAILED;
 
     descriptor = (volatile FirmwareRawDescriptor near *)(u16)firmware_raw_descriptor_ring_base + firmware_raw_secondary_cursor;
-    if(descriptor->c4_subq_slot == 0xffff)
-        q_address = firmware_raw_subcode_buffer_base + firmware_raw_ring_size * SPIRALDRIVE_C4_SUB_SIZE;
+    /* one transfer commits exactly one frame */
+    if(spiraldrive_stream_wobble == 0)
+    {
+        /* use the stock three-component mode and offsets */
+        configure_c4_transfer(0x83);
+        append_c4_transfer_component(descriptor->firmware_main_cursor + 0x110, SPIRALDRIVE_C4_DATA_SIZE);
+        append_c4_transfer_component(descriptor->firmware_auxiliary_cursor + 0x22, SPIRALDRIVE_C4_C2_SIZE);
+        append_c4_transfer_component(firmware_raw_subcode_buffer_base + (u32)descriptor->firmware_subcode_slot * SPIRALDRIVE_C4_SUB_SIZE, SPIRALDRIVE_C4_SUB_SIZE);
+        if(transfer_c4_components(SPIRALDRIVE_C4_FRAME_SIZE, 1) == 0)
+            return SPIRALDRIVE_C4_POLL_FAILED;
+    }
     else
-        /* controller slots remain 16 bytes apart even though only the 12-byte Q packet is returned */
-        q_address = firmware_raw_q_buffer_base + (u32)descriptor->c4_subq_slot * 16;
+    {
+        if(descriptor->c4_subq_slot == 0xffff)
+            q_address = firmware_raw_subcode_buffer_base + firmware_raw_ring_size * SPIRALDRIVE_C4_SUB_SIZE;
+        else
+            /* controller slots remain 16 bytes apart even though only the 12-byte Q packet is returned */
+            q_address = firmware_raw_q_buffer_base + (u32)descriptor->c4_subq_slot * 16;
 
-    /* use the stock three-component mode and offsets, retaining the descriptor until SUBQ completes */
-    configure_c4_transfer(0x83);
-    append_c4_transfer_component(descriptor->firmware_main_cursor + 0x110, SPIRALDRIVE_C4_DATA_SIZE);
-    append_c4_transfer_component(descriptor->firmware_auxiliary_cursor + 0x22, SPIRALDRIVE_C4_C2_SIZE);
-    append_c4_transfer_component(firmware_raw_subcode_buffer_base + (u32)descriptor->firmware_subcode_slot * SPIRALDRIVE_C4_SUB_SIZE, SPIRALDRIVE_C4_SUB_SIZE);
-    if(transfer_c4_components(SPIRALDRIVE_C4_DATA_SIZE + SPIRALDRIVE_C4_C2_SIZE + SPIRALDRIVE_C4_SUB_SIZE, 0) == 0)
-        return SPIRALDRIVE_C4_POLL_FAILED;
-
-    /* the second DATA IN phase appends the unmodified Q packet and the wobble record and commits exactly one frame */
-    configure_c4_transfer(0x82);
-    append_c4_transfer_component(q_address, SPIRALDRIVE_C4_SUBQ_SIZE);
-    append_c4_transfer_component(SPIRALDRIVE_WOBBLE_RING + (u32)((u16)descriptor->firmware_sequence & firmware_raw_ring_mask) * SPIRALDRIVE_C4_WBL_SIZE, SPIRALDRIVE_C4_WBL_SIZE);
-    if(transfer_c4_components(SPIRALDRIVE_C4_SUBQ_SIZE + SPIRALDRIVE_C4_WBL_SIZE, 1) == 0)
-        return SPIRALDRIVE_C4_POLL_FAILED;
+        /* the unmodified Q packet and the wobble record */
+        configure_c4_transfer(0x82);
+        append_c4_transfer_component(q_address, SPIRALDRIVE_C4_SUBQ_SIZE);
+        append_c4_transfer_component(SPIRALDRIVE_WOBBLE_RING + (u32)((u16)descriptor->firmware_sequence & firmware_raw_ring_mask) * SPIRALDRIVE_C4_WBL_SIZE, SPIRALDRIVE_C4_WBL_SIZE);
+        if(transfer_c4_components(SPIRALDRIVE_C4_Q_WOBBLE_FRAME_SIZE, 1) == 0)
+            return SPIRALDRIVE_C4_POLL_FAILED;
+    }
     return firmware_read_completed_count == firmware_read_requested_count ? SPIRALDRIVE_C4_POLL_COMPLETE : SPIRALDRIVE_C4_POLL_PENDING;
 }
 
@@ -168,7 +174,7 @@ u8 spiraldrive_execute_raw_sector_read_range(u32 frame_count, u16 timeout_ms) re
 
     firmware_read_completed_count = 0;
     firmware_read_cd_alternate_length = 0;
-    firmware_read_transfer_length = SPIRALDRIVE_C4_FRAME_SIZE;
+    firmware_read_transfer_length = spiraldrive_stream_wobble == 0 ? SPIRALDRIVE_C4_FRAME_SIZE : SPIRALDRIVE_C4_Q_WOBBLE_FRAME_SIZE;
     firmware_unknown_bit_0001 = 0;
 
     /* use the free-running tick byte, since controller setup can reload stock countdowns */
@@ -231,15 +237,14 @@ u8 spiraldrive_execute_raw_sector_read_range(u32 frame_count, u16 timeout_ms) re
     firmware_raw_read_phase = 4;
     firmware_p3_rxd = 1;
     firmware_p3_txd = 1;
-    if(status == SPIRALDRIVE_C4_POLL_COMPLETE && firmware_read_completed_count == frame_count && firmware_sense_key == 0)
+    /* the host learns no transfer length from CHECK CONDITION, so a command that transferred frames ends GOOD, */
+    /* short when the stream stalled or the stopped buffer drained, and the next command reports that condition */
+    if((status == SPIRALDRIVE_C4_POLL_COMPLETE || status == SPIRALDRIVE_C4_POLL_TIMEOUT) && firmware_read_completed_count != 0 && firmware_sense_key == 0)
     {
         call_stock_no_sense();
         return 1;
     }
-    if(status == SPIRALDRIVE_C4_POLL_COMPLETE && firmware_read_completed_count == firmware_read_requested_count && firmware_raw_queue_control == 4)
-        status = SPIRALDRIVE_C4_POLL_DISCONTINUITY;
 
-    /* treat incomplete transfers as errors even when the stock poll reports success */
     /* report the failure before queue reset so the caller retains CHECK CONDITION and clears read mode */
     /* the next READ starts fresh acquisition at the current pickup */
     /* keep the stock idle coroutine but skip stock recovery request 5, which can reposition the pickup after a failed descriptor */

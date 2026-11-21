@@ -19,8 +19,8 @@ void initialize_c4_speed(void) reentrant
 {
     firmware_operating_code_selection = 1;
     call_stock_initialize_raw_read_speed();
-    /* follow the host speed up to 8x, the highest CLV code, since the CAV codes above it outrun the host transfer of a stream that never repositions */
-    if(firmware_operating_code_limit > 8)
+    /* the sled steps of REWIND lose the servo lock at the CAV codes above 8x, so only capture follows the host speed past it */
+    if(firmware_raw_read_state != 3 && firmware_operating_code_limit > 8)
         firmware_operating_code_limit = 8;
     firmware_operating_code_candidate = firmware_operating_code_limit;
     firmware_raw_read_speed_limit = firmware_operating_code_limit;
@@ -32,9 +32,9 @@ void initialize_c4_speed(void) reentrant
 
 
 /* return zero on success or the standard ASC/ASCQ explaining why startup failed */
-static u16 wake_controller(void) reentrant
+static u16 wake_controller(u8 restart) reentrant
 {
-    if(firmware_controller_channel1_value != 0 && firmware_controller_channel2_value != 0)
+    if(restart == 0 && firmware_controller_channel1_value != 0 && firmware_controller_channel2_value != 0)
         return 0;
 
     /* only use D8's warm wake-up path; cold calibration can home the pickup */
@@ -92,6 +92,11 @@ static u8 idle_capture(void) reentrant
 #define SPIRALDRIVE_ATIP_START_FRAMES 3375
 /* Q packet wait after a sled step in the 100 ms units of RAM:001207, where stock waits 6 s */
 #define SPIRALDRIVE_Q_PROBE_COUNTDOWN 5
+/* the stock wait of pressed media */
+#define SPIRALDRIVE_Q_SETTLE_COUNTDOWN 0x3c
+/* a step that keeps tracking delivers Q within 6 ms at 4x and 8x, and one that has to lock again takes 30 to 250 ms, */
+/* so a packet later than 8 ms plus a packet period is late */
+#define SPIRALDRIVE_Q_LATE_TICKS (8 + 16 / firmware_operating_code)
 
 
 /* run one positioning request on coroutine 1, where the stock moves and packet waits yield */
@@ -106,15 +111,31 @@ void spiraldrive_run_position_coroutine1(void) reentrant
         firmware_acquisition_target = firmware_atip_lead_in_start - SPIRALDRIVE_ATIP_START_FRAMES;
         spiraldrive_position_result = call_acquire_disc_read_position();
     }
+    else if(spiraldrive_position_request == SPIRALDRIVE_POSITION_RESTART)
+    {
+        u16 startup_error = wake_controller(1);
+
+        if(startup_error != 0 && firmware_sense_key == 0)
+            spiraldrive_report_c4_failure(startup_error == SPIRALDRIVE_ASC_INITIALIZATION_REQUIRED ? SPIRALDRIVE_SENSE_NOT_READY : SPIRALDRIVE_SENSE_HARDWARE_ERROR, startup_error);
+        /* the wake-up restarts at 4x, so return to the movement speed like the start of a movement command */
+        call_acq_select_operating_code();
+        call_position_select_operating_code(1);
+    }
     else
     {
         /* the stock scaled radial move steps the sled instead of jumping */
-        call_move_stock_scaled_radial(spiraldrive_position_inward, spiraldrive_position_magnitude);
-        if(spiraldrive_position_request == SPIRALDRIVE_POSITION_PUSH_Q)
+        if(spiraldrive_position_request != SPIRALDRIVE_POSITION_Q)
+            call_move_stock_scaled_radial(spiraldrive_position_inward, spiraldrive_position_magnitude);
+        if(spiraldrive_position_request != SPIRALDRIVE_POSITION_PUSH)
         {
             firmware_acquisition_position_matched = 0;
-            firmware_acquisition_packet_countdown = SPIRALDRIVE_Q_PROBE_COUNTDOWN;
+            firmware_acquisition_packet_countdown = spiraldrive_position_request == SPIRALDRIVE_POSITION_Q ? SPIRALDRIVE_Q_SETTLE_COUNTDOWN : SPIRALDRIVE_Q_PROBE_COUNTDOWN;
+            spiraldrive_position_q_tick = firmware_timer_ticks;
             spiraldrive_position_result = call_acquire_q_packet();
+            /* the tick byte wraps after 255 ms, which the 100 ms countdown covers */
+            if(spiraldrive_position_result != 0
+                && ((u8)(firmware_timer_ticks - spiraldrive_position_q_tick) > SPIRALDRIVE_Q_LATE_TICKS || firmware_acquisition_packet_countdown + 2 <= SPIRALDRIVE_Q_PROBE_COUNTDOWN))
+                spiraldrive_position_result = SPIRALDRIVE_POSITION_LATE_Q;
         }
     }
     /* the stock move leaves the post-move state and step-scale sampling for a stock acquisition that C4 does not run, */
@@ -141,7 +162,7 @@ void spiraldrive_run_c4_media_coroutine1(void) reentrant
     if(firmware_startup_status != 0)
         firmware_media_capture_flags |= 8;
 
-    startup_error = wake_controller();
+    startup_error = wake_controller(0);
     if(startup_error != 0)
     {
         if(firmware_sense_key == 0)

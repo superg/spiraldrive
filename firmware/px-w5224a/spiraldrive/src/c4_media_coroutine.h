@@ -15,8 +15,15 @@ typedef enum
     /* step the sled, then wait for a Q packet */
     SPIRALDRIVE_POSITION_PUSH_Q = 1,
     /* move to the ATIP address before the lead-in, without a step */
-    SPIRALDRIVE_POSITION_ATIP = 2
+    SPIRALDRIVE_POSITION_ATIP = 2,
+    /* wait for a Q packet, without a step */
+    SPIRALDRIVE_POSITION_Q = 3,
+    /* restart the servo like the warm wake-up, without a step */
+    SPIRALDRIVE_POSITION_RESTART = 4
 } SpiralDrivePositionRequest;
+
+/* result of a Q packet wait whose packet came late, as it does where tracking has to lock again after the step */
+#define SPIRALDRIVE_POSITION_LATE_Q 2
 
 /* entry stub for the positioning request in spiraldrive_position_request, which clears the acquisition flag when done */
 void spiraldrive_position_coroutine1_entry(void);
