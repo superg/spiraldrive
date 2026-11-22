@@ -24,6 +24,8 @@ typedef enum
 
 /* result of a Q packet wait whose packet came late, as it does where tracking has to lock again after the step */
 #define SPIRALDRIVE_POSITION_LATE_Q 2
+/* result of an inward step whose position packet shows no earlier lead-in time than the step before */
+#define SPIRALDRIVE_POSITION_STALLED_Q 3
 
 /* entry stub for the positioning request in spiraldrive_position_request, which clears the acquisition flag when done */
 void spiraldrive_position_coroutine1_entry(void);

@@ -136,6 +136,17 @@ void spiraldrive_run_position_coroutine1(void) reentrant
             if(spiraldrive_position_result != 0
                 && ((u8)(firmware_timer_ticks - spiraldrive_position_q_tick) > SPIRALDRIVE_Q_LATE_TICKS || firmware_acquisition_packet_countdown + 2 <= SPIRALDRIVE_Q_PROBE_COUNTDOWN))
                 spiraldrive_position_result = SPIRALDRIVE_POSITION_LATE_Q;
+            /* a step past the first lead-in track locks again on a later one within milliseconds, so compare the lead-in times of position packets */
+            if(spiraldrive_position_result != 0 && spiraldrive_position_inward != 0 && (firmware_captured_q_packet[0] & 0x0f) == 1)
+            {
+                u32 time = 0xffffffff;
+
+                if(firmware_captured_q_packet[1] == 0)
+                    time = ((u32)firmware_captured_q_packet[3] << 16) | ((u16)firmware_captured_q_packet[4] << 8) | firmware_captured_q_packet[5];
+                if(spiraldrive_position_q_time != 0xffffffff && time >= spiraldrive_position_q_time)
+                    spiraldrive_position_result = SPIRALDRIVE_POSITION_STALLED_Q;
+                spiraldrive_position_q_time = time;
+            }
         }
     }
     /* the stock move leaves the post-move state and step-scale sampling for a stock acquisition that C4 does not run, */

@@ -20,11 +20,12 @@ TOC. A disc change or drive reset also ends the enabled state.
 
 C4 REWIND moves the pickup to the earliest readable point and returns without
 data. On pressed media these are the innermost lead-in tracks, which lie
-inward of the home sensor. After a Q packet confirms the movement speed, the
+at or inward of the home sensor. After a Q packet confirms the movement speed, the
 sled steps inward to the sensor and back out to its edge, then inward until
-Q packets stop or come late twice in a row, and back outward after a stop
-until they return. Late packets mark the innermost tracks, where every step
-loses tracking. A servo that lost its lock is restarted at the sensor edge.
+Q packets stop, come late twice in a row or show no earlier lead-in time,
+and back outward after a stop until they return. Late packets and lead-in
+times that stop falling mark the innermost tracks, where every step loses
+tracking. A servo that lost its lock is restarted at the sensor edge.
 On CD-R and CD-RW it is the ATIP address 45 s before the lead-in
 start, ahead of the power calibration area, reached with one stock position
 acquisition in the ATIP operating mode. The command ends within 40 s.

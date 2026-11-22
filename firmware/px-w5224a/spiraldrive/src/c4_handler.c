@@ -229,9 +229,10 @@ static void rewind_pickup(void) reentrant
             if((firmware_radial_calibration_flags & 2) != 0)
                 run_position_request(SPIRALDRIVE_POSITION_Q, 0, 0, &elapsed);
         }
-        /* the first lead-in pits lie inward of the sensor, so step in until Q is lost or comes late twice in a row, */
+        /* the first lead-in pits lie at the sensor or inward of it, so step in until Q is lost, comes late twice in a row or shows no earlier lead-in time, */
         /* because at the innermost tracks every step loses tracking and each new lock risks the servo */
-        while(firmware_sense_key == 0 && result != 0 && late < 2)
+        spiraldrive_position_q_time = 0xffffffff;
+        while(firmware_sense_key == 0 && result != 0 && result != SPIRALDRIVE_POSITION_STALLED_Q && late < 2)
         {
             result = run_position_request(SPIRALDRIVE_POSITION_PUSH_Q, 1, SPIRALDRIVE_REWIND_PUSH_STEP, &elapsed);
             late = result == SPIRALDRIVE_POSITION_LATE_Q ? late + 1 : 0;

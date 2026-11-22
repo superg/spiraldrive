@@ -147,6 +147,8 @@ extern volatile u8 near firmware_timer_ticks;
 extern volatile u8 near firmware_current_q_track;
 extern volatile u32 near firmware_current_q_position;
 extern volatile u8 near firmware_current_q_control_adr;
+/* stock Q packet capture: control and ADR, TNO, index, BCD time, zero, BCD absolute time */
+extern volatile u8 near firmware_captured_q_packet[10];
 extern volatile u8 near firmware_current_q_position_flags;
 extern volatile u32 near firmware_raw_controller_slot;
 extern volatile u32 near firmware_raw_controller_secondary_slot;
@@ -211,6 +213,8 @@ extern volatile u8 near spiraldrive_position_result;
 extern volatile u8 near spiraldrive_stream_wobble;
 /* timer tick at the start of the Q packet wait of a positioning request */
 extern volatile u8 near spiraldrive_position_q_tick;
+/* lead-in time of the last inward step with a Q packet as BCD minute, second and frame, 0xffffffff outside the lead-in */
+extern volatile u32 near spiraldrive_position_q_time;
 extern volatile u8 xdata firmware_controller_port_8002;
 extern volatile u8 xdata firmware_controller_port_8003;
 extern volatile u8 xdata firmware_controller_port_8004;
