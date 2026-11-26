@@ -4,6 +4,7 @@ STOCK_YIELD0 EQU 0FEE529H
 PUBLIC call_stock_read_event?
 PUBLIC call_restore_controller_d6?
 PUBLIC call_initialize_controller_operating_state?
+PUBLIC call_stop_and_home_pickup?
 PUBLIC call_stock_no_sense?
 PUBLIC call_stock_yield0?
 PUBLIC call_raw_range_update_progress?
@@ -67,6 +68,9 @@ STOCK_CALLS SEGMENT ECODE
 RSEG STOCK_CALLS
 call_restore_controller_d6?: EJMP 0FC96B7H
 call_initialize_controller_operating_state?: EJMP 0FB0CE4H
+; ResetDriveControlStateToEight (RAM:fb07ff) past its exit for a stopped drive, which stops from any state
+; and homes the pickup while RAM:000fb9 bit 1 is clear, yields coroutine 1
+call_stop_and_home_pickup?: EJMP 0FB0814H
 call_stock_read_event?:
 EJMP 0F90D22H
 call_stock_no_sense?:

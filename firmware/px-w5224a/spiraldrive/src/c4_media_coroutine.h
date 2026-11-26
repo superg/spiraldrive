@@ -19,7 +19,9 @@ typedef enum
     /* wait for a Q packet, without a step */
     SPIRALDRIVE_POSITION_Q = 3,
     /* restart the servo like the warm wake-up, without a step */
-    SPIRALDRIVE_POSITION_RESTART = 4
+    SPIRALDRIVE_POSITION_RESTART = 4,
+    /* stop, home the pickup and restart the servo there */
+    SPIRALDRIVE_POSITION_HOME = 5
 } SpiralDrivePositionRequest;
 
 /* result of a Q packet wait whose packet came late, as it does where tracking has to lock again after the step */

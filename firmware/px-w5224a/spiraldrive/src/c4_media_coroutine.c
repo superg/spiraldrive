@@ -10,6 +10,7 @@
 void call_select_operating_code_for_position(u32 position);
 void call_restore_controller_d6(void);
 u8 call_initialize_controller_operating_state(void);
+void call_stop_and_home_pickup(void);
 void call_move_stock_scaled_radial(u8 inward, u16 magnitude);
 u8 call_acquire_q_packet(void);
 u8 call_acquire_disc_read_position(void);
@@ -32,14 +33,24 @@ void initialize_c4_speed(void) reentrant
 
 
 /* return zero on success or the standard ASC/ASCQ explaining why startup failed */
-static u16 wake_controller(u8 restart) reentrant
+static u16 wake_controller(u8 restart, u8 home) reentrant
 {
     if(restart == 0 && firmware_controller_channel1_value != 0 && firmware_controller_channel2_value != 0)
         return 0;
 
-    /* only use D8's warm wake-up path; cold calibration can home the pickup */
+    /* only use D8's warm wake-up path, without the cold calibration */
     if((firmware_drive_control_flags & 1) != 0 || (firmware_controller_calibration_status & 0x8000) != 0)
         return SPIRALDRIVE_ASC_INITIALIZATION_REQUIRED;
+    if(home != 0)
+    {
+        /* forward play after a capture can leave the pickup past the end of the groove, where the wake-up never ends, so stop and home like stock first */
+        /* a stop taken over while it brakes starts again, because its state 2 restores the operating code from a register */
+        if(firmware_drive_control_state == 2 || firmware_drive_control_state == 3)
+            firmware_drive_control_state = 1;
+        firmware_operating_code_transition_flags &= 0xfd;
+        call_stop_and_home_pickup();
+        spiraldrive_pickup_homed = 1;
+    }
     call_position_set_p1_bits();
     call_restore_controller_d6();
     if(call_initialize_controller_operating_state() == 0)
@@ -50,6 +61,10 @@ static u16 wake_controller(u8 restart) reentrant
 }
 
 
+/* nothing holds the pickup once capture stops, so the stock stop follows 10 s of forward play, in the 2 ms units of RAM:000fb0 */
+#define SPIRALDRIVE_IDLE_STOP_COUNTDOWN 5000
+
+
 static u8 idle_capture(void) reentrant
 {
     firmware_eight_channel_capture_flags &= 0xf7;
@@ -57,7 +72,7 @@ static u8 idle_capture(void) reentrant
     /* retain the normal servo controls after DMA stops, without discarding queued frames */
     /* reuse stock state-3 speed selection and its timer, without its position acquisition worker */
     firmware_media_state = 3;
-    firmware_media_idle_countdown = firmware_media_idle_timeout;
+    firmware_media_idle_countdown = SPIRALDRIVE_IDLE_STOP_COUNTDOWN;
     firmware_media_idle_speed_countdown = 10;
     while(firmware_media_state == 3 && firmware_acquisition_cancel_requested == 0)
     {
@@ -70,8 +85,7 @@ static u8 idle_capture(void) reentrant
             else
                 call_select_operating_code_for_position(firmware_operating_code_reference_position);
             firmware_acquisition_in_progress = 0;
-            if(firmware_media_state == 3 && firmware_acquisition_cancel_requested == 0 && firmware_media_idle_inhibited == 0 && firmware_media_idle_timeout != 0
-                && (s32)firmware_media_idle_countdown < 0)
+            if(firmware_media_state == 3 && firmware_acquisition_cancel_requested == 0 && firmware_media_idle_inhibited == 0 && (s32)firmware_media_idle_countdown < 0)
             {
                 /* use the stock idle shutdown, including its flag that prevents homing */
                 firmware_media_state = 0;
@@ -79,6 +93,7 @@ static u8 idle_capture(void) reentrant
                 firmware_p3_rxd = 1;
                 firmware_p3_txd = 0;
                 firmware_operating_code_transition_flags |= 2;
+                spiraldrive_idle_stopped = 1;
                 return 1;
             }
         }
@@ -111,9 +126,9 @@ void spiraldrive_run_position_coroutine1(void) reentrant
         firmware_acquisition_target = firmware_atip_lead_in_start - SPIRALDRIVE_ATIP_START_FRAMES;
         spiraldrive_position_result = call_acquire_disc_read_position();
     }
-    else if(spiraldrive_position_request == SPIRALDRIVE_POSITION_RESTART)
+    else if(spiraldrive_position_request == SPIRALDRIVE_POSITION_RESTART || spiraldrive_position_request == SPIRALDRIVE_POSITION_HOME)
     {
-        u16 startup_error = wake_controller(1);
+        u16 startup_error = wake_controller(1, spiraldrive_position_request == SPIRALDRIVE_POSITION_HOME);
 
         if(startup_error != 0 && firmware_sense_key == 0)
             spiraldrive_report_c4_failure(startup_error == SPIRALDRIVE_ASC_INITIALIZATION_REQUIRED ? SPIRALDRIVE_SENSE_NOT_READY : SPIRALDRIVE_SENSE_HARDWARE_ERROR, startup_error);
@@ -167,13 +182,14 @@ void spiraldrive_run_c4_media_coroutine1(void) reentrant
     u8 previous_state = 0xff;
     u16 startup_error;
 
+    spiraldrive_idle_stopped = 0;
     firmware_acquisition_distance_retry_count = 0;
     firmware_controller_calibration_flags &= 0xdf;
     firmware_media_state1_retry_count = 0;
     if(firmware_startup_status != 0)
         firmware_media_capture_flags |= 8;
 
-    startup_error = wake_controller(0);
+    startup_error = wake_controller(0, 1);
     if(startup_error != 0)
     {
         if(firmware_sense_key == 0)

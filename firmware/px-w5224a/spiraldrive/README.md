@@ -28,7 +28,8 @@ times that stop falling mark the innermost tracks, where every step loses
 tracking. A servo that lost its lock is restarted at the sensor edge.
 On CD-R and CD-RW it is the ATIP address 45 s before the lead-in
 start, ahead of the power calibration area, reached with one stock position
-acquisition in the ATIP operating mode. The command ends within 40 s.
+acquisition in the ATIP operating mode, which starts at home after a stop
+and a wake-up of the drive. The command ends within 45 s.
 C4 SEEK moves the pickup by one signed raw controller displacement and
 returns without data.
 
@@ -42,6 +43,24 @@ capture buffer has drained, a command that already transferred frames ends
 GOOD with a short transfer and the next command reports the condition. The
 host drains READ at about 1500 frames per second with one frame per command
 and 1900 with 23.
+
+The controller fixes the position of the main data against subcode when a
+capture is armed, and a loss of subcode sync, as at a tracking loss or at the
+SD/HD transition of a GD-ROM, leaves it at a random position. With steady
+sync the subcode slot the controller reports advances with every frame. A
+frame whose slot is missing or out of step is returned with zero SUB, and so
+is every frame up to the restart. Once slots complete again the capture is
+armed again like a new stream, which returns four blank frames, zero DATA and
+SUB with every C2 bit set, and an arm whose warm-up is out of step is
+repeated. The frames with SUB that follow lie at the stock read offset again.
+A restart costs two frame periods without a frame.
+
+A capture starts with the sled following the lens closely, as stock reads do
+after a seek. Where the track is interrupted, as at the mirror band and at the
+SD/HD transition of a GD-ROM, the stream loses tracking and continues about
+2000 frames ahead or behind, so frames repeat or are missing there. A stream
+that falls back approaches the place again.
+
 WBL is the wobble envelope of the frame in real time.
 Slot N covers the Nth 24th of the time from the previous frame event to this
 one, and each byte is the mean distance of the wobble carrier from mid-scale,

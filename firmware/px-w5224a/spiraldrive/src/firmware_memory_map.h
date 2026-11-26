@@ -113,7 +113,6 @@ extern volatile u8 near firmware_controller_port_8003_shadow;
 extern volatile u8 near firmware_raw_producer_error;
 extern volatile u8 near firmware_media_state;
 extern volatile u32 near firmware_media_idle_countdown;
-extern volatile u32 near firmware_media_idle_timeout;
 extern volatile u8 near firmware_media_idle_speed_countdown;
 extern volatile u8 near firmware_operating_code_transition_flags;
 extern volatile u8 near firmware_read_acquisition_track;
@@ -215,6 +214,17 @@ extern volatile u8 near spiraldrive_stream_wobble;
 extern volatile u8 near spiraldrive_position_q_tick;
 /* lead-in time of the last inward step with a Q packet as BCD minute, second and frame, 0xffffffff outside the lead-in */
 extern volatile u32 near spiraldrive_position_q_time;
+/* capture restart state of the frame event */
+/* 1 from a frame whose subcode slot is out of step with its block until the capture is armed again */
+extern volatile u8 near spiraldrive_capture_sync_lost;
+/* 1 once the stream has armed again, which queues the warm-up as blank frames */
+extern volatile u8 near spiraldrive_capture_restarted;
+/* ring block the DMA writes at the frame event, which the controller also reports as the subcode slot while subcode sync is steady, and where an arm starts */
+extern volatile u16 near spiraldrive_capture_block;
+/* 1 from the idle stop, which leaves the stream marker with the stock scheduler on coroutine 1, until the C4 media coroutine starts again */
+extern volatile u8 near spiraldrive_idle_stopped;
+/* 1 once the wake-up of a REWIND has homed the pickup */
+extern volatile u8 near spiraldrive_pickup_homed;
 extern volatile u8 xdata firmware_controller_port_8002;
 extern volatile u8 xdata firmware_controller_port_8003;
 extern volatile u8 xdata firmware_controller_port_8004;

@@ -49,6 +49,8 @@ typedef struct
     u8 main_data[SPIRALDRIVE_C4_DATA_SIZE];
     u8 c2[SPIRALDRIVE_C4_C2_SIZE];
     /* an unavailable SUB is zero-filled; invalid or repeated records are retained */
+    /* from a loss of subcode sync to the restart of the capture every SUB is zero-filled, and the four warm-up frames of a restart are blank, */
+    /* zero main data with every C2 bit set */
     u8 sub[SPIRALDRIVE_C4_SUB_SIZE];
 } SpiralDriveReadFrame;
 

@@ -223,6 +223,72 @@ The main offset of one block plus `0x110` is 2624 bytes, about 109 frames of
 24 bytes. This matches the length of the CIRC de-interleaving delay between
 subcode and main data, which is an inference.
 
+## Main frame phase against subcode
+
+Runtime evidence from a PX-W5224A running MONT 1.04 with SpiralDrive release
+and debug payloads, 2026-11-22, on a pressed GD-ROM with the HD lead-out at
+LBA 549150, at 4x, 8x and 32x. The scripts and captures are in
+`out/agent-tests/hd-offset/`. Positions are the byte offset of the data sync
+in the 2352-byte main frame as the drive returns it, so 172 is the read offset
+of 30 samples plus the disc offset of 13.
+
+- The controller fixes the position of the main frames against subcode when
+  states 5 and 6 of `ProcessControllerReadEvent` arm a capture, and the frame
+  boundary free-runs from there. More than 140 streams armed with steady
+  tracking, stock D8 and C4, put the sync at 172 in the SD and HD areas.
+- A loss of subcode sync leaves the boundary at a random position. One C4
+  stream over the whole disc went from 172 to 1296, 2304, 1464 and 1420 at its
+  four lock losses, the last one the SD/HD transition, and kept 1420 for the
+  510000 frames of the HD area. Nine further crossings of the SD end at
+  LBA 38577 came back at nine different positions.
+- At every frame event of a steady capture the subcode slot port
+  `RAM:01801c..01801d` holds the number of the main ring block being written,
+  which is `RAM:01800b..01800d` divided by 2352. The descriptor of index d
+  holds main block d + 4 and subcode slot d + 3. The four warm-up events after
+  an arm write blocks without descriptors, which is where the lead of four
+  comes from. An arm starts the main, C2 and subcode rings at the index written
+  to `RAM:01801c..01801d` and `RAM:018007..018009`.
+- A lock loss shows as slot `0xffff` or as a slot that repeats or skips. In the
+  566570 frames of that stream the slot is missing only at the four lock
+  losses, 230 frames in four groups.
+- `RAM:018022` bit 0 is set at an event whose Q packet the controller
+  received. Stock state 5 at `RAM:f93b88` reads the packet from `RAM:018026`
+  only then. The port reads `0xc1` in a steady capture and `0x80` to `0xf0`
+  with bit 0 clear around a lock loss.
+- After `0x8005 = 0x27` stops the DMA, frame events keep arriving every one to
+  three milliseconds without subcode sync, so an arm never waits.
+- An arm at the first completed slot after a loss ended at a wrong position in
+  10 of 24 crossings. Each of those had a warm-up event with a missing or
+  out-of-step slot, and the correct ones had slots r to r + 3 for an arm at
+  block r. Repeating the arm until the warm-up is in step ended at the stock
+  position in all 121 crossings that regained subcode.
+- Some arms come out misframed. The main data lies one to three EFM frames of
+  24 bytes early, at 168, 124 or 100, and every raw Q fails its CRC while
+  `RAM:018022` bit 0 stays set. In the one captured case the raw subcode was
+  shifted by 48 symbols. The two traced cases had warm-up slots out of step,
+  53, 53, 54, 55 for an arm at 53 and one slot ahead.
+- An arm at the producer cursor P rewrites main blocks P to P + 3, which
+  belong to the queued frames P - 4 to P - 1.
+- The mode 2 sectors in the SD lead-out from LBA 25461 to 38566 have their
+  sync at 192, a disc offset of 18 samples against 13 elsewhere.
+- With the capture restart of the release payload one C4 stream over the
+  whole disc at 8x holds 172 in the SD area, 192 in those mode 2 sectors and
+  172 from the HD lead-in to the end. Redumper reports offset +13 for both
+  sessions and its 20 tracks equal those of a D8 dump of the disc.
+- A C4 stream loses tracking at the mirror band that starts at LBA 24482 and
+  at the SD end at LBA 38577, and continues about 2000 frames ahead or behind,
+  see the servo ports in `HARDWARE_PLATFORM.md`. A stream that started after a
+  speed change or a spindle restart had its lens about 1500 frames ahead of the
+  sled and fell back 3500 to 3900 frames. Three such streams fell back 2, 5
+  and more than 8 times at the SD end. Before the cause was known one stream
+  fell back about 3300 frames at each of 78 successive approaches to the band.
+- With port `0x80A5` set to 4 at the capture start, as stock leaves it after a
+  pickup jump, eight streams at 8x after a spindle restart passed the band on
+  their first approach, 1270 to 1810 frames ahead. At the SD end they fell
+  back about 1650 frames 0 to 5 times, 12 times in all, before they continued
+  in the HD lead-in. Four streams at 32x fell back at most once at either
+  place.
+
 ## Read speed selection and the 4x cap
 
 SET CD SPEED at `RAM:fc0789` maps the read speed in kB/s to the selected speed

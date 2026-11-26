@@ -286,3 +286,60 @@ Each stream shift moves the sector sync inside the C4 frame by a multiple of 24
 bytes. Lock returned after every trial, at the latest with the next D8
 positioning. In every trial that delivered frames the main data was sector data
 after CIRC.
+
+## Tracking and sled servo ports
+
+Firmware evidence from MONT 1.04.
+
+- `SetIndexedControllerChannelValue` at `RAM:f8b147` writes channel 0 to port
+  `0x80A0`, channel 1 to `0x80A2` and channel 2 to `0x80A4` with `0x849D` set
+  to `0x80`. `RAM:f8c3d4` sets channel 1 to `0x94` and channel 2 to `0xC1`.
+- `RAM:f8f80e` writes the sled follow setup. Operating codes below `0x10` get
+  `0x8498` = `0x50`, `0x8499` = `0xC0`, `0x8496` = `0xC9` and `0x8497` = `0xB0`,
+  the others `0x01`, `0xFF`, `0xC6` and `0x80`. The first two are shadowed in
+  `RAM:001002..001003`.
+- The pickup jump at `RAM:fd07de` leaves `0x8498` = `0x10`, `0x8499` = `0xF0`,
+  `0x8496` = `0xC5`, `0x8497` = `0x80` and `0x80A5` = 4. It writes `0x80A5` = 3
+  before a jump of ten tracks or more.
+- `LoadControllerChannel2OperatingProfile` at `RAM:f8abdc`, part of the
+  operating profile load at `RAM:f8a9d0`, writes `0x80A5` = 1 with the channel
+  2 coefficients of every operating code.
+- The timer tick at `RAM:fd1367` calls `RAM:fd15e2` while `RAM:001301` bit 6 is
+  clear. It counts ticks with P0.7 low in `RAM:001229`. At 9 ticks, 40 in the
+  ATIP operating mode, it writes `0x80A4` = 0 and `0x849D` = 0 and clears
+  `RAM:001225`, unless that byte is 0 or 2. When P0.7 returns it restores
+  `0x80A4` from `RAM:00f98e` and, with `RAM:0011ef` bit 1 set and drive-control
+  state 1, calls `RAM:f8f80e`. Bit 0 of `RAM:0011ef` is P0.7 debounced over 15
+  ticks at `RAM:fd1e19`.
+
+Runtime evidence from a PX-W5224A with a SpiralDrive debug payload that writes
+and reads controller ports through the stock ready wait, 2026-11-22, on a
+pressed GD-ROM during C4 captures at operating code 8. Distances are in frames
+of the Q position. The scripts and captures are in `out/agent-tests/ring-loop/`.
+
+- `0x80A2` is the tracking loop. Written 0 for 5 or 30 ms and restored, the
+  stream continued 150 to 2700 frames back or ahead in eleven trials.
+- `0x80A4` with `0x849D` is the sled servo. Written 0 for up to one second,
+  the capture continued without a position change.
+- `0x8498`, `0x8499` and `0x849F` read back a sled position, not the written
+  values. `0x849F` advances by 256 in about 4700 frames near LBA 5000 and the
+  word in `0x8498..0x8499` by `0x40` with each wrap, so the word times four
+  plus `0x849F` counts about 0.054 per frame. The count stands still while
+  `0x849D` is 0. `0x8496`, `0x8497` and `0x80A5` read 0.
+- With `0x80A5` = 1, as after a spindle stop and restart, the sled lags behind
+  the lens under the `0x50`/`0xC0` thresholds. Writing `0x10`/`0xF0` advanced
+  the sled by 63 to 90 counts at once, about 1500 frames, and writing
+  `0x50`/`0xC0` again left it standing for about 1450 frames.
+- With `0x80A5` = 4, as after a stock D8 read, the same writes moved the sled
+  by less than 30 counts, and the narrow thresholds made it step back and
+  forth by about 25 counts. Writing `0x80A5` = 4 in the lagging state changed
+  it to this one. A REWIND keeps the state, and a spindle stop and restart
+  returns to the lagging one.
+- `0x8497` = `0x80` with `0x8496` = `0xC9` stopped the sled from following,
+  and the stream fell back after 1800 frames.
+- At a tracking loss on the mirror band of the disc at LBA 24482, P0.7 stayed
+  low for 44 to 50 ms and the sled servo was off from 16 ms after the drop to
+  the return. The stream continued at one of two places, about 2000 frames
+  ahead of the sled position or about 2000 behind it, and the sled followed
+  afterwards. With the lens 1500 frames ahead of the sled these are 450 ahead
+  and 3500 to 3900 behind.

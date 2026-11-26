@@ -4,6 +4,9 @@
 
 
 
+#define SLED_CHANNEL_MODE_AFTER_JUMP 4
+
+
 static void initialize_radial_state(void) reentrant
 {
     u16 radial;
@@ -95,6 +98,9 @@ void spiraldrive_process_c4_acquisition(void) reentrant
     apply_conditional_ports();
     call_acq_update_measurement();
     call_acq_prepare_command_0e();
+    /* stock leaves this sled channel mode after every pickup jump and reads with it, while the channel profile of a speed change or wake-up loads the mode */
+    /* where the lens leads the sled by about 1500 frames at 8x and a tracking loss at a ring throws the stream back about 3500 */
+    call_position_write_port(0x80a5, SLED_CHANNEL_MODE_AFTER_JUMP);
     firmware_eight_channel_capture_flags |= 8;
     firmware_command_0e_capture_flags |= 0x10;
     firmware_acquisition_in_progress = 0;

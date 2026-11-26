@@ -37,9 +37,20 @@ static void stop_capture(void) reentrant
     if((firmware_raw_read_options & SPIRALDRIVE_C4_STREAM_MARKER) != 0)
     {
         /* finish pending C4 setup or idle speed changes before stopping the stream */
+        /* after the idle stop the stock scheduler runs coroutine 1, and its state 3 keeps the flag set on recordable media */
+        /* a stock acquisition can ignore its cancellation for good, so leave it to the next command after 5 s */
+        u8 last_tick = firmware_timer_ticks;
+        u16 elapsed = 0;
+
         firmware_read_command_active = 1;
-        while((firmware_raw_read_options & SPIRALDRIVE_C4_STREAM_MARKER) != 0 && (firmware_media_state == 2 || firmware_media_state == 3) && firmware_acquisition_in_progress != 0)
+        while((firmware_raw_read_options & SPIRALDRIVE_C4_STREAM_MARKER) != 0 && spiraldrive_idle_stopped == 0 && (firmware_media_state == 2 || firmware_media_state == 3)
+              && firmware_acquisition_in_progress != 0 && elapsed < 5000000 / FIRMWARE_TIMER_TICK_US)
+        {
+            u8 now_tick = firmware_timer_ticks;
+            elapsed += (u8)(now_tick - last_tick);
+            last_tick = now_tick;
             call_stock_yield0();
+        }
         call_alternate_helper_initialize_cursors();
         /* the next command can replace coroutine 1 before its acquisition loop restores the monitor */
         stop_wobble_capture();
@@ -51,15 +62,20 @@ static void stop_capture(void) reentrant
 }
 
 
-static u8 wait_for_seek_speed(void) reentrant
+/* a sled step waits seconds for the servo to settle without Q, and the whole command stays below the 50 s Redumper command timeout */
+/* with the 5 s waits for the stream, the controller wake-up and a cancelled stock acquisition around this budget */
+#define SPIRALDRIVE_POSITION_TICKS (30000000 / FIRMWARE_TIMER_TICK_US)
+
+
+/* elapsed counts the ticks of the whole command, because a stopped drive homes the pickup before its wake-up */
+static u8 wait_for_seek_speed(u16 *elapsed) reentrant
 {
     u8 last_tick = firmware_timer_ticks;
-    u16 elapsed = 0;
 
     for(;;)
     {
         u8 now_tick = firmware_timer_ticks;
-        elapsed += (u8)(now_tick - last_tick);
+        *elapsed += (u8)(now_tick - last_tick);
         last_tick = now_tick;
         if(firmware_sense_key != 0)
             return 0;
@@ -68,7 +84,7 @@ static u8 wait_for_seek_speed(void) reentrant
             spiraldrive_report_c4_failure(SPIRALDRIVE_SENSE_NOT_READY, SPIRALDRIVE_ASC_NOT_READY);
             return 0;
         }
-        if(firmware_acquisition_cancel_requested != 0 || elapsed >= 5000000 / FIRMWARE_TIMER_TICK_US)
+        if(firmware_acquisition_cancel_requested != 0 || *elapsed >= SPIRALDRIVE_POSITION_TICKS)
         {
             spiraldrive_report_c4_failure(SPIRALDRIVE_SENSE_ABORTED_COMMAND, firmware_acquisition_cancel_requested != 0 ? SPIRALDRIVE_ASC_IO_PROCESS_TERMINATED : SPIRALDRIVE_ASC_INSUFFICIENT_TIME);
             firmware_acquisition_cancel_requested = 1;
@@ -86,8 +102,6 @@ static u8 wait_for_seek_speed(void) reentrant
 }
 
 
-/* a sled step waits seconds for the servo to settle without Q, and the whole command stays below the 50 s Redumper command timeout */
-#define SPIRALDRIVE_POSITION_TICKS (40000000 / FIRMWARE_TIMER_TICK_US)
 #define SPIRALDRIVE_REWIND_APPROACH_STEP 200
 #define SPIRALDRIVE_REWIND_ESCAPE_STEP 100
 #define SPIRALDRIVE_REWIND_PUSH_STEP 30
@@ -145,7 +159,7 @@ static void fail_transfer(void) reentrant
 
 
 /* discard the stream and start the C4 media coroutine, returning 1 when the pickup is ready to move */
-static u8 start_movement(u8 moving) reentrant
+static u8 start_movement(u8 moving, u16 *elapsed) reentrant
 {
     /* keep the next READ from reusing descriptors captured before this move */
     stop_capture();
@@ -175,7 +189,7 @@ static u8 start_movement(u8 moving) reentrant
         }
         call_raw_range_initialize_coroutine1((u32)spiraldrive_c4_media_coroutine1_entry);
     }
-    return moving != 0 && wait_for_seek_speed() != 0;
+    return moving != 0 && wait_for_seek_speed(elapsed) != 0;
 }
 
 
@@ -189,14 +203,20 @@ static void finish_movement(void) reentrant
 }
 
 
-static void rewind_pickup(void) reentrant
+static void rewind_pickup(u16 *elapsed) reentrant
 {
-    u16 elapsed = 0;
     u8 restarts = 0;
 
     if(firmware_media_mode != 0)
     {
-        u8 result = run_position_request(SPIRALDRIVE_POSITION_ATIP, 0, 0, &elapsed);
+        u8 result;
+
+        /* the stock acquisition never ends from the end of a GD-ROM HD area or without the servo lock, so it starts at home */
+        if(spiraldrive_pickup_homed == 0)
+            run_position_request(SPIRALDRIVE_POSITION_HOME, 0, 0, elapsed);
+        if(firmware_sense_key != 0)
+            return;
+        result = run_position_request(SPIRALDRIVE_POSITION_ATIP, 0, 0, elapsed);
 
         /* the stock acquisition returns 0xff when cancelled */
         if(firmware_sense_key == 0 && result == 0xff)
@@ -215,32 +235,32 @@ static void rewind_pickup(void) reentrant
         /* stock acquires a position packet between a speed change and a move, and sled steps taken right after the change lose the servo lock, */
         /* without RAM:0011ef bit 1 the stock wait fails at once and sets bit 2 */
         if(restarts == 0 && (firmware_radial_calibration_flags & 2) != 0)
-            run_position_request(SPIRALDRIVE_POSITION_Q, 0, 0, &elapsed);
+            run_position_request(SPIRALDRIVE_POSITION_Q, 0, 0, elapsed);
         /* chained controller jumps overrun and lose the servo lock, so the sled steps to the sensor like the stock long moves */
         while(firmware_sense_key == 0 && firmware_pickup_home_input != 0)
-            run_position_request(SPIRALDRIVE_POSITION_PUSH, 1, SPIRALDRIVE_REWIND_APPROACH_STEP, &elapsed);
+            run_position_request(SPIRALDRIVE_POSITION_PUSH, 1, SPIRALDRIVE_REWIND_APPROACH_STEP, elapsed);
         /* start the search for the first pits at the outer edge of the sensor */
         while(firmware_sense_key == 0 && firmware_pickup_home_input == 0)
-            run_position_request(SPIRALDRIVE_POSITION_PUSH, 0, SPIRALDRIVE_REWIND_ESCAPE_STEP, &elapsed);
+            run_position_request(SPIRALDRIVE_POSITION_PUSH, 0, SPIRALDRIVE_REWIND_ESCAPE_STEP, elapsed);
         /* a servo without lock (RAM:0180f8 bit 0 clear) stays that way under C4 and fails every Q wait at once, so restart it here over the pits */
         if(restarts != 0 || (firmware_controller_port_80f8 & 1) == 0)
         {
-            run_position_request(SPIRALDRIVE_POSITION_RESTART, 0, 0, &elapsed);
+            run_position_request(SPIRALDRIVE_POSITION_RESTART, 0, 0, elapsed);
             if((firmware_radial_calibration_flags & 2) != 0)
-                run_position_request(SPIRALDRIVE_POSITION_Q, 0, 0, &elapsed);
+                run_position_request(SPIRALDRIVE_POSITION_Q, 0, 0, elapsed);
         }
         /* the first lead-in pits lie at the sensor or inward of it, so step in until Q is lost, comes late twice in a row or shows no earlier lead-in time, */
         /* because at the innermost tracks every step loses tracking and each new lock risks the servo */
         spiraldrive_position_q_time = 0xffffffff;
         while(firmware_sense_key == 0 && result != 0 && result != SPIRALDRIVE_POSITION_STALLED_Q && late < 2)
         {
-            result = run_position_request(SPIRALDRIVE_POSITION_PUSH_Q, 1, SPIRALDRIVE_REWIND_PUSH_STEP, &elapsed);
+            result = run_position_request(SPIRALDRIVE_POSITION_PUSH_Q, 1, SPIRALDRIVE_REWIND_PUSH_STEP, elapsed);
             late = result == SPIRALDRIVE_POSITION_LATE_Q ? late + 1 : 0;
         }
         /* after a lost Q step back out until it returns */
         while(firmware_sense_key == 0 && result == 0 && retreats < SPIRALDRIVE_REWIND_RETREAT_LIMIT)
         {
-            result = run_position_request(SPIRALDRIVE_POSITION_PUSH_Q, 0, SPIRALDRIVE_REWIND_RETREAT_STEP, &elapsed);
+            result = run_position_request(SPIRALDRIVE_POSITION_PUSH_Q, 0, SPIRALDRIVE_REWIND_RETREAT_STEP, elapsed);
             ++retreats;
         }
         if(firmware_sense_key != 0 || result != 0)
@@ -268,16 +288,17 @@ void handle_scsi_opcode_c4(void) reentrant
 
     if(cdb->operation == SPIRALDRIVE_OPERATION_SEEK)
     {
+        u16 elapsed = 0;
+
         if(cdb->value < -32767 || cdb->value > 32767)
         {
             fail(SPIRALDRIVE_SENSE_ILLEGAL_REQUEST, SPIRALDRIVE_ASC_INVALID_FIELD_IN_CDB);
             return;
         }
 
-        if(start_movement(cdb->value != 0) != 0)
+        if(start_movement(cdb->value != 0, &elapsed) != 0)
         {
             u16 magnitude = (u16)(cdb->value < 0 ? -cdb->value : cdb->value);
-            u16 elapsed = 0;
 
             /* controller jumps fail inward of the sensor and need tracking, which is absent past the groove start, so a move that starts there steps the sled */
             if(firmware_pickup_home_input == 0)
@@ -339,14 +360,17 @@ void handle_scsi_opcode_c4(void) reentrant
     }
     else if(cdb->operation == SPIRALDRIVE_OPERATION_REWIND)
     {
+        u16 elapsed = 0;
+
         if(cdb->timeout_ms != 0 || cdb->value != 0)
         {
             fail(SPIRALDRIVE_SENSE_ILLEGAL_REQUEST, SPIRALDRIVE_ASC_INVALID_FIELD_IN_CDB);
             return;
         }
 
-        if(start_movement(1) != 0)
-            rewind_pickup();
+        spiraldrive_pickup_homed = 0;
+        if(start_movement(1, &elapsed) != 0)
+            rewind_pickup(&elapsed);
         finish_movement();
     }
     /* reject unexpected operations */
