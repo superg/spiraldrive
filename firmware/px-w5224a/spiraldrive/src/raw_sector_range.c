@@ -20,15 +20,6 @@ typedef enum
 } SpiralDrivePollStatus;
 
 
-static void configure_c4_transfer(u8 components) reentrant
-{
-    call_configure_ata_data_transfer_status();
-    firmware_controller_port_801f = 0;
-    firmware_controller_port_8021 = 0;
-    firmware_controller_port_8020 = components;
-}
-
-
 static void append_c4_transfer_component(u32 address, u16 byte_count) reentrant
 {
     firmware_controller_port_800d = (u8)byte_count;
@@ -36,28 +27,6 @@ static void append_c4_transfer_component(u32 address, u16 byte_count) reentrant
     firmware_controller_port_8010 = (u8)address;
     firmware_controller_port_8011 = (u8)(address >> 8);
     firmware_controller_port_8012 = (u8)(address >> 16);
-}
-
-
-static u8 transfer_c4_components(u16 byte_count, u16 completed_frames) reentrant
-{
-    /* stock completion advances both the descriptor cursor and frame count by this value */
-    firmware_raw_host_batch_count = completed_frames;
-    firmware_raw_transfer_block_length = byte_count;
-    firmware_raw_host_transfer_active = 1;
-    firmware_controller_port_800d = (u8)byte_count;
-    firmware_controller_port_800e = (u8)(byte_count >> 8);
-    firmware_controller_port_8056 = 0x50;
-    firmware_controller_port_8022 = 0x80;
-    firmware_controller_port_8051 = 2;
-    firmware_controller_port_805e = 0x97;
-    while(firmware_raw_host_transfer_active != 0)
-    {
-        if((firmware_host_completion_flags & 0x10) != 0 || firmware_sense_key != 0)
-            return 0;
-        call_stock_yield0();
-    }
-    return (firmware_host_completion_flags & 0x10) == 0 && firmware_sense_key == 0;
 }
 
 
@@ -76,55 +45,62 @@ static u8 poll_c4_host_transfer(void) reentrant
     if(call_count_raw_batch() == 0)
         return SPIRALDRIVE_C4_POLL_FAILED;
 
-    descriptor = (volatile FirmwareRawDescriptor near *)(u16)firmware_raw_descriptor_ring_base + firmware_raw_secondary_cursor;
-    /* one transfer commits exactly one frame */
+    /* one transfer commits exactly one frame, and stock completion advances both the descriptor cursor and frame count by this value */
+    firmware_raw_host_batch_count = 1;
     if(spiraldrive_stream_wobble == 0)
-    {
-        /* use the stock three-component mode and offsets */
-        configure_c4_transfer(0x83);
-        append_c4_transfer_component(descriptor->firmware_main_cursor + 0x110, SPIRALDRIVE_C4_DATA_SIZE);
-        append_c4_transfer_component(descriptor->firmware_auxiliary_cursor + 0x22, SPIRALDRIVE_C4_C2_SIZE);
-        append_c4_transfer_component(firmware_raw_subcode_buffer_base + (u32)descriptor->firmware_subcode_slot * SPIRALDRIVE_C4_SUB_SIZE, SPIRALDRIVE_C4_SUB_SIZE);
-        if(transfer_c4_components(SPIRALDRIVE_C4_FRAME_SIZE, 1) == 0)
-            return SPIRALDRIVE_C4_POLL_FAILED;
-    }
+        /* the stock start transfers DATA, C2 and SUB of the descriptor at the secondary cursor */
+        call_start_raw_batch_transfer();
     else
     {
+        descriptor = (volatile FirmwareRawDescriptor near *)(u16)firmware_raw_descriptor_ring_base + firmware_raw_secondary_cursor;
         if(descriptor->c4_subq_slot == 0xffff)
             q_address = firmware_raw_subcode_buffer_base + firmware_raw_ring_size * SPIRALDRIVE_C4_SUB_SIZE;
         else
             /* controller slots remain 16 bytes apart even though only the 12-byte Q packet is returned */
             q_address = firmware_raw_q_buffer_base + (u32)descriptor->c4_subq_slot * 16;
 
-        /* the unmodified Q packet and the wobble record */
-        configure_c4_transfer(0x82);
+        /* the unmodified Q packet and the wobble record, started like the stock transfer */
+        call_configure_ata_data_transfer_status();
+        firmware_controller_port_801f = 0;
+        firmware_controller_port_8021 = 0;
+        firmware_controller_port_8020 = 0x82;
         append_c4_transfer_component(q_address, SPIRALDRIVE_C4_SUBQ_SIZE);
         append_c4_transfer_component(SPIRALDRIVE_WOBBLE_RING + (u32)((u16)descriptor->firmware_sequence & firmware_raw_ring_mask) * SPIRALDRIVE_C4_WBL_SIZE, SPIRALDRIVE_C4_WBL_SIZE);
-        if(transfer_c4_components(SPIRALDRIVE_C4_Q_WOBBLE_FRAME_SIZE, 1) == 0)
-            return SPIRALDRIVE_C4_POLL_FAILED;
+        firmware_raw_transfer_block_length = SPIRALDRIVE_C4_Q_WOBBLE_FRAME_SIZE;
+        firmware_raw_host_transfer_active = 1;
+        firmware_controller_port_800d = (u8)SPIRALDRIVE_C4_Q_WOBBLE_FRAME_SIZE;
+        firmware_controller_port_800e = (u8)(SPIRALDRIVE_C4_Q_WOBBLE_FRAME_SIZE >> 8);
+        firmware_controller_port_8056 = 0x50;
+        firmware_controller_port_8022 = 0x80;
+        firmware_controller_port_8051 = 2;
+        firmware_controller_port_805e = 0x97;
     }
+    while(firmware_raw_host_transfer_active != 0 && (firmware_host_completion_flags & 0x10) == 0 && firmware_sense_key == 0)
+        call_stock_yield0();
+    if((firmware_host_completion_flags & 0x10) != 0 || firmware_sense_key != 0)
+        return SPIRALDRIVE_C4_POLL_FAILED;
     return firmware_read_completed_count == firmware_read_requested_count ? SPIRALDRIVE_C4_POLL_COMPLETE : SPIRALDRIVE_C4_POLL_PENDING;
 }
 
 
 static void report_read_failure(u8 status) reentrant
 {
-    /* retain native failure details, but discard its synthesized LBA information */
+    /* retain native failure details, the end of the command discards their synthesized LBA information */
     if(firmware_sense_key != 0)
-        spiraldrive_report_c4_failure(firmware_sense_key, ((u16)firmware_sense_asc << 8) | firmware_sense_ascq);
-    else if(status == SPIRALDRIVE_C4_POLL_DISCONTINUITY)
-        spiraldrive_report_c4_failure(SPIRALDRIVE_SENSE_ABORTED_COMMAND, SPIRALDRIVE_ASC_LOSS_OF_STREAMING);
+        return;
+    if(status == SPIRALDRIVE_C4_POLL_DISCONTINUITY)
+        call_stock_set_sense(SPIRALDRIVE_SENSE_ABORTED_COMMAND, SPIRALDRIVE_ASC_LOSS_OF_STREAMING);
     else if(status == SPIRALDRIVE_C4_POLL_TIMEOUT)
-        spiraldrive_report_c4_failure(SPIRALDRIVE_SENSE_ABORTED_COMMAND, SPIRALDRIVE_ASC_INSUFFICIENT_TIME);
+        call_stock_set_sense(SPIRALDRIVE_SENSE_ABORTED_COMMAND, SPIRALDRIVE_ASC_INSUFFICIENT_TIME);
     else if(status == SPIRALDRIVE_C4_POLL_CAPTURE_STOPPED || (firmware_host_completion_flags & 0x10) != 0)
-        spiraldrive_report_c4_failure(SPIRALDRIVE_SENSE_ABORTED_COMMAND, SPIRALDRIVE_ASC_IO_PROCESS_TERMINATED);
+        call_stock_set_sense(SPIRALDRIVE_SENSE_ABORTED_COMMAND, SPIRALDRIVE_ASC_IO_PROCESS_TERMINATED);
     else
-        spiraldrive_report_c4_failure(SPIRALDRIVE_SENSE_HARDWARE_ERROR, SPIRALDRIVE_ASC_INTERNAL_TARGET_FAILURE);
+        call_stock_set_sense(SPIRALDRIVE_SENSE_HARDWARE_ERROR, SPIRALDRIVE_ASC_INTERNAL_TARGET_FAILURE);
 }
 
 
-/* transfer a frame count from the current C4 stream, with a deadline for stalled capture */
-u8 spiraldrive_execute_raw_sector_read_range(u32 frame_count, u16 timeout_ms) reentrant
+/* transfer a frame count from the current C4 stream, with a deadline for stalled capture, leaving sense when the command failed */
+void spiraldrive_execute_raw_sector_read_range(u32 frame_count, u16 timeout_ms) reentrant
 {
     u8 status;
     u8 last_tick;
@@ -242,7 +218,7 @@ u8 spiraldrive_execute_raw_sector_read_range(u32 frame_count, u16 timeout_ms) re
     if((status == SPIRALDRIVE_C4_POLL_COMPLETE || status == SPIRALDRIVE_C4_POLL_TIMEOUT) && firmware_read_completed_count != 0 && firmware_sense_key == 0)
     {
         call_stock_no_sense();
-        return 1;
+        return;
     }
 
     /* report the failure before queue reset so the caller retains CHECK CONDITION and clears read mode */
@@ -251,5 +227,4 @@ u8 spiraldrive_execute_raw_sector_read_range(u32 frame_count, u16 timeout_ms) re
     report_read_failure(status);
     call_raw_range_reset_queue();
     call_raw_range_initialize_coroutine2(0xf84a00);
-    return 0;
 }

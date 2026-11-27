@@ -1,3 +1,4 @@
+#include "c4_acquisition.h"
 #include "c4_handler.h"
 #include "c4_sense.h"
 #include "firmware_memory_map.h"
@@ -6,7 +7,6 @@
 
 
 /* adapters to stock PX-W5224A 1.04 controller helpers */
-void call_move_stock_write_port(u16 port, u8 value);
 u8 call_move_stock_read_port(u16 port);
 void call_move_stock_word_pair(u16 value, u16 selector);
 void call_move_stock_clear_d1_bit6(void);
@@ -35,7 +35,7 @@ u8 spiraldrive_move_pickup(u16 magnitude, u8 inward) reentrant
     /* a stopped controller can report immediate completion without moving the pickup */
     if(firmware_controller_channel1_value == 0 || firmware_controller_channel2_value == 0)
     {
-        spiraldrive_report_c4_failure(SPIRALDRIVE_SENSE_NOT_READY, SPIRALDRIVE_ASC_INITIALIZATION_REQUIRED);
+        call_stock_set_sense(SPIRALDRIVE_SENSE_NOT_READY, SPIRALDRIVE_ASC_INITIALIZATION_REQUIRED);
         return 0;
     }
 
@@ -53,7 +53,7 @@ u8 spiraldrive_move_pickup(u16 magnitude, u8 inward) reentrant
         if((signed char)firmware_move_completion_countdown < 0)
         {
             call_move_stock_stop();
-            spiraldrive_report_c4_failure(SPIRALDRIVE_SENSE_ABORTED_COMMAND, SPIRALDRIVE_ASC_INSUFFICIENT_TIME);
+            call_stock_set_sense(SPIRALDRIVE_SENSE_ABORTED_COMMAND, SPIRALDRIVE_ASC_INSUFFICIENT_TIME);
             return 0;
         }
         call_stock_yield0();
@@ -163,8 +163,8 @@ u8 spiraldrive_move_pickup(u16 magnitude, u8 inward) reentrant
     if(inner_limit != 0)
         return 1;
     if(timed_out != 0)
-        spiraldrive_report_c4_failure(SPIRALDRIVE_SENSE_ABORTED_COMMAND, SPIRALDRIVE_ASC_INSUFFICIENT_TIME);
+        call_stock_set_sense(SPIRALDRIVE_SENSE_ABORTED_COMMAND, SPIRALDRIVE_ASC_INSUFFICIENT_TIME);
     else if(status != 0)
-        spiraldrive_report_c4_failure(SPIRALDRIVE_SENSE_HARDWARE_ERROR, SPIRALDRIVE_ASC_NO_SEEK_COMPLETE);
+        call_stock_set_sense(SPIRALDRIVE_SENSE_HARDWARE_ERROR, SPIRALDRIVE_ASC_NO_SEEK_COMPLETE);
     return 0;
 }

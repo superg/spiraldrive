@@ -4,7 +4,7 @@
 
 
 
-/* frames after arming that the controller needs before its cursors describe a complete frame, */
+/* frames after arming that the controller needs before its cursors describe a complete frame, the count the stock arm loads for this format, */
 /* which also puts the block being written this many ahead of the next descriptor */
 #define CAPTURE_WARMUP 4
 /* the transfer reads main data and C2 this far into the block of their cursor */
@@ -15,37 +15,6 @@
 #define BLANK_MAIN_SIZE (MAIN_TRANSFER_OFFSET + SPIRALDRIVE_C4_DATA_SIZE)
 #define BLANK_C2 (BLANK_MAIN + BLANK_MAIN_SIZE)
 #define BLANK_C2_SIZE (C2_TRANSFER_OFFSET + SPIRALDRIVE_C4_C2_SIZE)
-
-
-/* stop the DMA so the next controller event arms it at spiraldrive_capture_block */
-static void prepare_capture(void) reentrant
-{
-    firmware_auxiliary_cursor_initialized = 0;
-    firmware_main_cursor_initialized = 0;
-    firmware_raw_pipeline_state = 5;
-    firmware_controller_port_8002_shadow = 0;
-    firmware_controller_port_8002 = 0;
-    firmware_controller_port_8004_shadow = 0;
-    firmware_controller_port_8004 = 0;
-    firmware_controller_port_8006_shadow = 0;
-    firmware_controller_port_8006 = 0;
-    firmware_controller_port_8005_shadow = 0x27;
-    firmware_controller_port_8005 = 0x27;
-    firmware_controller_port_8019 = 0x60;
-    firmware_controller_port_8019_shadow = 0;
-    firmware_controller_port_8019 = 0;
-
-    firmware_controller_port_8018_shadow &= 0x1f;
-    firmware_controller_port_8018 = firmware_controller_port_8018_shadow;
-    firmware_controller_port_8018_shadow |= 0x86;
-    firmware_controller_port_8018 = firmware_controller_port_8018_shadow;
-    firmware_controller_port_8003_shadow |= 0x20;
-    firmware_controller_port_8003 = firmware_controller_port_8003_shadow;
-    firmware_controller_port_802d = 0x29;
-    firmware_external_interrupt0_pending = 0;
-    firmware_external_interrupt0_enabled = 1;
-    firmware_controller_countdown = 0x7d;
-}
 
 
 void start_raw_capture(void) reentrant
@@ -62,33 +31,8 @@ void start_raw_capture(void) reentrant
     spiraldrive_capture_sync_lost = 0;
     spiraldrive_capture_restarted = 0;
     spiraldrive_capture_block = firmware_raw_producer_cursor;
-    prepare_capture();
-}
-
-
-/* arm the format-4 DMA buffers on the next controller event, without waiting for a Q address */
-static void arm_capture(void) reentrant
-{
-    u32 buffer_offset = (u32)spiraldrive_capture_block * SPIRALDRIVE_C4_DATA_SIZE;
-
-    firmware_controller_port_8003_shadow &= 0xdf;
-    firmware_controller_port_8003 = firmware_controller_port_8003_shadow;
-    firmware_controller_port_802d = 0x20;
-    firmware_raw_read_terminal = 0;
-    firmware_raw_pipeline_state = 6;
-    firmware_raw_capture_warmup = CAPTURE_WARMUP;
-    firmware_controller_port_801c = (u8)spiraldrive_capture_block;
-    firmware_controller_port_801d = (u8)(spiraldrive_capture_block >> 8);
-    firmware_controller_port_8004_shadow = 0x0c;
-    firmware_controller_port_8004 = 0x0c;
-    firmware_controller_port_8007 = (u8)buffer_offset;
-    firmware_controller_port_8008 = (u8)(buffer_offset >> 8);
-    firmware_controller_port_8009 = (u8)(buffer_offset >> 16);
-    firmware_controller_port_8019_shadow = 0x81;
-    firmware_controller_port_8019 = 0x81;
-    firmware_controller_port_802d = 0x20;
-    firmware_controller_port_8003_shadow |= 0x20;
-    firmware_controller_port_8003 = firmware_controller_port_8003_shadow;
+    /* the stock routine stops the DMA so the next controller event arms it at spiraldrive_capture_block */
+    call_initialize_capture_state();
 }
 
 
@@ -96,6 +40,7 @@ void process_c4_read_event(void) reentrant
 {
     u16 slot;
     u16 q_slot;
+    u16 producer_cursor;
     u8 out_of_step;
     u8 restart = 0;
 
@@ -115,7 +60,14 @@ void process_c4_read_event(void) reentrant
     }
     if(firmware_raw_pipeline_state == 5)
     {
-        arm_capture();
+        /* the stock routine arms the DMA buffers at the producer cursor without waiting for a Q address, so it runs with the block of this arm there, */
+        /* masked so no other interrupt sees that cursor */
+        firmware_interrupts_enabled = 0;
+        producer_cursor = firmware_raw_producer_cursor;
+        firmware_raw_producer_cursor = spiraldrive_capture_block;
+        call_arm_capture();
+        firmware_raw_producer_cursor = producer_cursor;
+        firmware_interrupts_enabled = 1;
         return;
     }
     if(firmware_raw_pipeline_state == 6)
@@ -197,6 +149,6 @@ void process_c4_read_event(void) reentrant
         spiraldrive_capture_sync_lost = 0;
         spiraldrive_capture_restarted = 1;
         spiraldrive_capture_block = (firmware_raw_producer_cursor + CAPTURE_WARMUP) & firmware_raw_ring_mask;
-        prepare_capture();
+        call_initialize_capture_state();
     }
 }

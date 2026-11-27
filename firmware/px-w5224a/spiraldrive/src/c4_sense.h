@@ -5,9 +5,6 @@
 
 
 
-#define SPIRALDRIVE_SCSI_STATUS_GOOD 0x00
-#define SPIRALDRIVE_SCSI_STATUS_CHECK_CONDITION 0x02
-
 #define SPIRALDRIVE_SENSE_NOT_READY 0x02
 #define SPIRALDRIVE_SENSE_MEDIUM_ERROR 0x03
 #define SPIRALDRIVE_SENSE_HARDWARE_ERROR 0x04
@@ -25,10 +22,10 @@
 #define SPIRALDRIVE_ASC_INVALID_FIELD_IN_CDB 0x2400
 #define SPIRALDRIVE_ASC_INSUFFICIENT_TIME 0x2e00
 #define SPIRALDRIVE_ASC_INTERNAL_TARGET_FAILURE 0x4400
-#define SPIRALDRIVE_ASC_DATA_PHASE_ERROR 0x4b00
 #define SPIRALDRIVE_ASC_TOC_UNRECOVERED 0x5700
 
 /* stock completion derives CHECK CONDITION from a nonzero sense key */
-void spiraldrive_report_c4_failure(u8 sense_key, u16 sense_code) reentrant;
+/* the stock routine clears the information bytes, because C4 has no decoded command LBA, including when a stock helper supplies the sense */
+void call_stock_set_sense(u8 sense_key, u16 sense_code);
 
 #endif

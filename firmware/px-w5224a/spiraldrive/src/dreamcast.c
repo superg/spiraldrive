@@ -108,19 +108,19 @@ void spiraldrive_run_dreamcast(u8 enable) reentrant
     /* recognition that has not ended by the limit still holds its running phase */
     if(started == 0 || firmware_raw_producer_error == 3 || firmware_raw_producer_error == 1)
     {
-        spiraldrive_report_c4_failure(SPIRALDRIVE_SENSE_ABORTED_COMMAND, SPIRALDRIVE_ASC_INSUFFICIENT_TIME);
+        call_stock_set_sense(SPIRALDRIVE_SENSE_ABORTED_COMMAND, SPIRALDRIVE_ASC_INSUFFICIENT_TIME);
         return;
     }
     /* a failed or cancelled recognition leaves no boundary either */
     firmware_next_session_boundary = 0;
     if(elapsed >= SPIRALDRIVE_DREAMCAST_CANCEL_TICKS)
-        spiraldrive_report_c4_failure(SPIRALDRIVE_SENSE_ABORTED_COMMAND, SPIRALDRIVE_ASC_IO_PROCESS_TERMINATED);
+        call_stock_set_sense(SPIRALDRIVE_SENSE_ABORTED_COMMAND, SPIRALDRIVE_ASC_IO_PROCESS_TERMINATED);
     /* recognition completed without the HD session */
     else if(firmware_raw_producer_error == 0)
-        spiraldrive_report_c4_failure(SPIRALDRIVE_SENSE_MEDIUM_ERROR, SPIRALDRIVE_ASC_TOC_UNRECOVERED);
+        call_stock_set_sense(SPIRALDRIVE_SENSE_MEDIUM_ERROR, SPIRALDRIVE_ASC_TOC_UNRECOVERED);
     /* the stock failure phase indexes its native sense */
     else if(firmware_raw_producer_error < sizeof(firmware_raw_read_sense_keys))
-        spiraldrive_report_c4_failure(firmware_raw_read_sense_keys[firmware_raw_producer_error], firmware_raw_read_sense_codes[firmware_raw_producer_error]);
+        call_stock_set_sense(firmware_raw_read_sense_keys[firmware_raw_producer_error], firmware_raw_read_sense_codes[firmware_raw_producer_error]);
     else
-        spiraldrive_report_c4_failure(SPIRALDRIVE_SENSE_HARDWARE_ERROR, SPIRALDRIVE_ASC_INTERNAL_TARGET_FAILURE);
+        call_stock_set_sense(SPIRALDRIVE_SENSE_HARDWARE_ERROR, SPIRALDRIVE_ASC_INTERNAL_TARGET_FAILURE);
 }

@@ -101,7 +101,7 @@ References in `firmware/px-w5224a/decomp/`:
 - Do not use the C99 `inline` keyword. `static` helpers compile to real LCALL/RET bodies, so use scoped macros where a call boundary must not exist.
 - C251 `REGPARMS` passes the first and second byte parameters in ACC and R7, the first and second 32-bit or generic-pointer parameters in DR4 and DR0, and two `u16` parameters in WR6 and WR4. Once formals spill to overlay storage a later byte parameter can land in R3, so confirm every register tuple in the listing. Stock functions use other registers, so calls into stock code need per-function bridges.
 - A251 and C251 export a near RET function without a trailing `?` and an ERET function with it. Every caller must declare the matching class, otherwise L251 reports unresolved externals.
-- A251 `LJMP`/`LCALL` reach only the current 64-KiB code bank, and L251 reports `L121 IMPROPER FIXUP` across it. Use `EJMP`/`ECALL` for cross-bank transfers.
+- A251 `LJMP`/`LCALL` reach only the current 64-KiB code bank, and L251 reports `L121 IMPROPER FIXUP` across it. Use `EJMP`/`ECALL` for cross-bank transfers. With a constant target such as `LCALL 0FD0CA8H` A251 emits the 16-bit transfer without a fixup, so it links without a message and runs in the bank of the caller.
 - Qualify low-RAM direct operands such as `RAM:0000fa` with `EDATA` in A251 to keep the stock direct16 encoding.
 - C251 limits each translation unit to 64 KiB of code even under `ROM(HUGE)`. Split larger units.
 - Write SFR:A9 bits with the extended A251 form such as `SETB 0A9H.2`, because in source mode the legacy bit address 0xAA, and a C251 `sbit` at 0xAA, selects SFR:A8.2.
@@ -147,6 +147,7 @@ SpiralDrive is the custom PX-W5224A firmware in `firmware/px-w5224a/spiraldrive/
 
 ### C4 SEEK and READ
 
+- Keep every C4 operation, including the ones Redumper does not send yet.
 - C4 SEEK accepts a signed raw controller displacement from -32767 through 32767 and executes one movement. Redumper owns step selection and repetition.
 - Use `s32` for the shared C4 CDB value. SEEK interprets it as displacement, READ and Q_WOBBLE require a positive frame count, and REWIND requires zero.
 - C4 SEEK and REWIND return no data, GOOD on success and CHECK CONDITION with meaningful sense on failure. An inward SEEK that the home sensor stops returns GOOD.
@@ -156,6 +157,7 @@ SpiralDrive is the custom PX-W5224A firmware in `firmware/px-w5224a/spiraldrive/
 - REWIND and a sled step of SEEK end within 30 s with 0B/2E/00. Each wait of the handler for coroutine 1 around that budget, for the stream, the controller wake-up and a cancelled stock routine, ends after 5 s, which keeps the command below the 50 s SCSI timeout of Redumper. A stock routine that ignores its cancellation stays on coroutine 1 until the next command replaces it.
 - Across blank groove C4 READ delivers about 160 frames per second at 4x instead of 300, so frame counts there do not measure disc distance. Judge recordable positions by the decoded ATIP position at RAM:001235 and by elapsed time.
 - The SCSI handler passes its positioning request (kind, direction, magnitude, result) to coroutine 1 in RAM:0016d4..0016d8. Coroutine 1 keeps the start tick of the Q packet wait in RAM:0016da and the lead-in time of the last inward step with a Q packet in RAM:0016dc..0016df.
+- A capture start runs the stock radial state initialization (RAM:fc8a4c) with the acquisition target RAM:000e3b at 0x10000000, the stock value for the current position, and keeps the target of the stock code in RAM:0016e6..0016e9 meanwhile, because the routine yields.
 - Report C4 command errors with meaningful standard SCSI sense keys and ASC/ASCQ values supported by the detected failure. Preserve specific stock-helper errors instead of replacing them with a generic error. Keep named status and sense constants, leave information invalid when no disc address is known, and never turn raw Q/C2 errors into command failures.
 - C4 READ captures raw main/C2/subchannel frames at the current pickup position. Do not gate it on decoded Q, disc addresses, track type, or lead-in/lead-out boundaries, and do not reposition during READ.
 - C4 READ is a raw variant of D8. Preserve normal servo and idle behavior, but never use subcode or read errors to select, retry, or reposition a read.
@@ -188,6 +190,9 @@ SpiralDrive is the custom PX-W5224A firmware in `firmware/px-w5224a/spiraldrive/
 
 ### Stock code calls
 
+- Keep the payload minimal. Call the stock routine instead of keeping a C or assembly copy of it, also where the call needs stock state prepared around it.
+- Call near stock routines through `CALL_NEAR` in `stock_calls.a51`. It pushes the address of a stock `ERET` in the bank of the routine (RAM:f8a802, RAM:f92814, RAM:fc96bf, RAM:fdb069), low byte first, and jumps to the routine, which returns through that `ERET` to the far caller. It works from either payload bank and uses B (R10), which carries no argument of the bridged routines.
+- Stock SetSenseData (RAM:faff63) takes the sense key in ACC and ASC/ASCQ in WR6 and clears the information bytes. C4 reports every sense through it.
 - Do not call stock routines that yield coroutine 1, such as HOME RAM:fb084e, pickup move RAM:fd07de and its finalizer RAM:fd0ecf, from a coroutine-0 SCSI handler. Use a copy that yields through YieldCoroutine0 RAM:fee529 or run the work in coroutine 1.
 - Keep the read speed at RAM:000e46 within 1, 4, 8, 10, 24, 32, 40, and 52. The stock code selection at RAM:fc8d16 loops forever on any other value.
 - Keep custom state that must survive a stock coroutine resume or yield in an explicitly initialized memory byte, never in a register or automatic local. ResumeCoroutineN and YieldCoroutineN do not restore DR12 (R12..R15).

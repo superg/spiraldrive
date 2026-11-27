@@ -35,6 +35,7 @@ void spiraldrive_position_coroutine1_entry(void);
 void spiraldrive_run_c4_media_coroutine1(void) reentrant;
 void spiraldrive_run_position_coroutine1(void) reentrant;
 void initialize_c4_speed(void) reentrant;
-void call_c4_finalize_controller_capture(void);
+/* stock end of media state 2, which finalizes the command 0E measurement capture and clears the capture flags */
+void call_finalize_media_state2(void);
 
 #endif
