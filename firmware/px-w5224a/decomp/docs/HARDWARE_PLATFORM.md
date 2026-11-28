@@ -343,3 +343,30 @@ of the Q position. The scripts and captures are in `out/agent-tests/ring-loop/`.
   ahead of the sled position or about 2000 behind it, and the sled followed
   afterwards. With the lens 1500 frames ahead of the sled these are 450 ahead
   and 3500 to 3900 behind.
+
+Runtime evidence from a PX-W5224A with SpiralDrive G104, 2026-11-27, on a
+GD-ROM that the firmware treats as pressed and whose ring area holds a
+pit-free ring at LBA 38226, during C4 captures at operating code 8. The
+scripts and captures are in `out/agent-tests/gdr-transition/`.
+
+- Bit 0 of `RAM:0011ef` stayed set through 3026 batches of 16 valid frames
+  from the lead-in to LBA 38226. It cleared at the mirror band after LBA 24599
+  and at LBA 38226.
+- At LBA 38226 `RAM:0180f8` changed from `0x63` to `0x4B` and `RAM:001225`
+  stayed 0, with P0.7 returning for 10 to 17 ms three times in 8 s. The lens
+  held its place. A new stream started without movement after 0, 3 and 10 s
+  returned no Q in five trials. A C4 SEEK of +2 continued at LBA 38273 to
+  38338 and one of +5 at 38315 to 38319, in three trials each. In 4 of 22
+  passes the stream crossed the ring on its own within 80 ms and continued at
+  LBA 38281 to 38300.
+- At the mirror bands after LBA 24599 and after LBA 38691, the end of the ring
+  area, bit 0 of `RAM:0011ef` was clear for 17 to 186 ms in 25 crossings. One
+  more crossing at LBA 24599 took 1676 ms with six outward jumps.
+- `MovePickupByDistanceInChunks` at `RAM:fd0000`, called from the C4
+  acquisition loop of a test payload on coroutine 1 with a distance of 2 after
+  200 to 500 ms without pits, continued the capture at LBA 38272 to 38340 in
+  47 of 47 passes of the ring.
+- A C4 SEEK of +20 that started in the HD lead-in ended with 04/02/00 and
+  `RAM:0180f8` = `0x40`, and the reads after it returned no Q. The same loss
+  followed an outward jump taken 40 ms after the pits ended, five frames into
+  the HD lead-in.
