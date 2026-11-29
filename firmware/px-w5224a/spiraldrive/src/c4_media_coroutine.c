@@ -23,6 +23,9 @@ void initialize_c4_speed(void) reentrant
     /* the sled steps of REWIND lose the servo lock at the CAV codes above 8x, so only capture follows the host speed past it */
     if(firmware_raw_read_state != 3 && firmware_operating_code_limit > 8)
         firmware_operating_code_limit = 8;
+    /* the wobble envelope decodes with ten times the errors at 8x, so a Q_WOBBLE stream captures at 4x */
+    if(firmware_raw_read_state == 3 && spiraldrive_stream_wobble != 0 && firmware_operating_code_limit > 4)
+        firmware_operating_code_limit = 4;
     firmware_operating_code_candidate = firmware_operating_code_limit;
     firmware_raw_read_speed_limit = firmware_operating_code_limit;
     firmware_read_operating_code_override = 0;

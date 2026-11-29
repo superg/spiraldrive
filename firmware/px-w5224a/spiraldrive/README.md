@@ -71,15 +71,17 @@ Measured against ATIP on two recorded CD-Rs at 4x, the WBL field of the
 frame that carries subcode address N covers disc positions N + 2.08 to
 N + 3.08 sectors, 50 slots later.
 
-C4 READ and Q_WOBBLE on pressed media run at the SET CD SPEED request, which
+C4 READ on pressed media runs at the SET CD SPEED request, which
 stock maps to 4x below 1406 kB/s, 8x below 1759 kB/s, 8x or 10x below
 4229 kB/s, 24x below 5640 kB/s and 32x from there, under the stock raw-read
 ceilings. SEEK and REWIND run at that speed up to 8x. 8x is constant linear
 velocity and delivers 600 frames per second. 24x and 32x are constant angular
 velocity and deliver about 780 and 1050 frames per second at the lead-in,
 rising to 1800 and 2400 at the outer edge of a full disc. Recordable media
-run at 4x. At 8x about 3% of the SCEx strings in WBL decode with a wrong
-character, against 0.3% at 4x.
+run at 4x. Q_WOBBLE runs at that speed up to 4x, because at 8x about 3% of
+the SCEx strings in WBL decoded with a wrong character, against 0.3% at 4x.
+A READ that directly follows Q_WOBBLE runs at 8x at most and reaches the
+request after a REWIND.
 
 The Q_WOBBLE CDB is `c4 05 TT TT NN NN NN NN 00 00 00 00` with the stall
 timeout `TT TT` in milliseconds and the frame count `NN NN NN NN`, like READ
