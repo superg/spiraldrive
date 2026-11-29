@@ -54,6 +54,11 @@
       "offset": "0x48706",
       "symbol": "hd_issue_move",
       "size": 3
+    },
+    {
+      "offset": "0x3a4cf",
+      "value": "80 03",
+      "comment": "Complete the lead-in TOC when the B2 to B4 skip-track points hold more entries than B1 declares, as on discs that keep a signature there"
     }
   ]
 }

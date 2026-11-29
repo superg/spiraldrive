@@ -24792,12 +24792,20 @@ static void test_status_mapping(void)
         for(record_index = 1; record_index <= 3; record_index++)
         {
             unsigned byte_index;
-            for(byte_index = 0; byte_index < 7; byte_index++)
+            for(byte_index = 0; byte_index < 8; byte_index++)
                 firmware_memory[0xf79e + record_index * 10 + byte_index] = 1u;
         }
         firmware_memory[0x1259] = 0x10u;
         assert(AreAuxiliaryDecodedTocPayloadsComplete() == 1u);
         assert(firmware_memory[0xfc1e] == 0u);
+
+        /* A record without its last payload byte counts six, as at RAM:fba4c0. */
+        firmware_memory[0xf7af] = 0u;
+        assert(AreAuxiliaryDecodedTocPayloadsComplete() == 0u);
+        firmware_memory[0xf56c] = 6u;
+        assert(AreAuxiliaryDecodedTocPayloadsComplete() == 1u);
+        firmware_memory[0xf7af] = 1u;
+        firmware_memory[0xf56c] = 21u;
 
         firmware_memory[0x1259] = 0u;
         assert(AreAuxiliaryDecodedTocPayloadsComplete() == 0u);
@@ -24821,7 +24829,10 @@ static void test_status_mapping(void)
             firmware_memory[0xf56cul] = (u8)record_index;
             firmware_memory[0x1259ul] = 0x10u;
             for(byte_index = 0u; byte_index < record_index; byte_index++)
-                firmware_memory[0xf7a8ul + (fw_addr_t)byte_index + (fw_addr_t)(byte_index / 7u) * 3u] = 1u;
+            {
+                firmware_memory[0xf7a8ul + (fw_addr_t)(byte_index / 7u) * 10u] = 1u;
+                firmware_memory[0xf7a9ul + (fw_addr_t)(byte_index % 7u) + (fw_addr_t)(byte_index / 7u) * 10u] = 1u;
+            }
             assert(AreAuxiliaryDecodedTocPayloadsComplete() == 1u);
         }
 

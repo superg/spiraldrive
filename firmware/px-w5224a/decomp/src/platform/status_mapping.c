@@ -454,9 +454,9 @@ u8 AreAuxiliaryDecodedTocPayloadsComplete(void)
     {
         u16 record = (u16)(0xf79eu + (u16)table_index * 10u);
 
+        /* The point byte must be present and is not counted. */
         if(FirmwareRead8(record) == 0)
             break;
-        present_byte_count++;
         if(FirmwareReadNear8((u16)(record + 1u)) == 0)
             break;
         present_byte_count++;
@@ -473,6 +473,9 @@ u8 AreAuxiliaryDecodedTocPayloadsComplete(void)
             break;
         present_byte_count++;
         if(FirmwareReadNear8((u16)(record + 6u)) == 0)
+            break;
+        present_byte_count++;
+        if(FirmwareReadNear8((u16)(record + 7u)) == 0)
             break;
         present_byte_count++;
         table_index++;

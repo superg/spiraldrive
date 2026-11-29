@@ -75,6 +75,7 @@ The separate Ponytail section below preserves the complete [upstream AGENTS.md](
 - Firmware reads, comparison, decompilation, and Ghidra edits are ordinary in-scope work. Inspect before bulk changes, avoid speculative bulk renaming, typing, function creation, or flow repair, and preserve existing symbols, comments, types, bookmarks, and analysis unless the task requires a specific correction. Save only after checking the program and address space.
 - Qualify addresses with their address space (`RAM:`, `SFR:`, `BITS:`) and record the firmware version or capture identity with address-based findings.
 - Prefer direct evidence from instructions, references, callers, runtime captures, and reproducible scripts over decompiler appearance. Distinguish confirmed behavior, strong inference, and hypothesis. Never present guessed names, types, roles, calling conventions, or matching status as verified.
+- The C reconstruction in `decomp/src` contains mistakes. Use it to find code, and confirm every function a decision depends on in the Ghidra listing.
 - Treat function signatures as local evidence. The firmware uses function-specific register assignments that do not generalize into one ABI.
 - Validate decoder, stack-model, and calling-convention changes in an isolated import before applying them to the canonical project.
 - A decompiler result is not source equivalence. Track C/C++ reconstruction separately from behavioral and byte-identical matching claims.
