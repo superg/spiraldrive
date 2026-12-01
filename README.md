@@ -39,6 +39,10 @@ These patches are independent of SpiralDrive. Each one changes a few bytes of th
 
 Each fix is described by a JSON file under [`firmware/<model>/`](firmware/) and applies to one exact stock image, identified by its SHA-1.
 
+## Downloads
+
+Ready-to-flash firmware images are available at <https://archive.org/download/spiral-drive-firmware/>. This is a temporary location, and images for other drives are added there over time.
+
 ## Building
 
 Run all commands from the repository root. Original firmware images are not part of the repository.
@@ -76,7 +80,7 @@ Keil is expected in `C:/Keil_v5/C251`. For another installation add `-DKEIL_C251
 
 ## Flashing
 
-Flash the patched image with redumper:
+Flash a downloaded or built image with redumper:
 
 ```console
 redumper flash::plextor --drive=<drive> --firmware=<firmware.bin>
