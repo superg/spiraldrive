@@ -43,6 +43,9 @@ Each fix is described by a JSON file under [`firmware/<model>/`](firmware/) and 
 
 Ready-to-flash firmware images are available at <https://archive.org/download/spiral-drive-firmware/>. This is a temporary location, and images for other drives are added there over time.
 
+> [!NOTE]
+> Only the PX-W5224A image is the full SpiralDrive firmware. The images for the other drives carry the [firmware fixes](#firmware-fixes), which let redumper fully support more PLEXTOR drives.
+
 ## Building
 
 Run all commands from the repository root. Original firmware images are not part of the repository.
