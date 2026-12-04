@@ -68,6 +68,8 @@ typedef struct
 void handle_scsi_opcode_c4(void) reentrant;
 void call_stock_no_sense(void);
 void call_stock_yield0(void);
+/* stock integer square root */
+u16 call_stock_square_root(u32 value);
 /* magnitude is 1..32767; inward selects inward (1) or outward (0); returns 1 when the home sensor stopped an inward move */
 u8 spiraldrive_move_pickup(u16 magnitude, u8 inward) reentrant;
 

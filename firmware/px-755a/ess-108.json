@@ -1,0 +1,71 @@
+{
+  "sha1": "792893cda84b833b02c5cb76a63debe0efcb76a5",
+  "revision": "G108",
+  "comment": "PX-755A 1.08 SpiralDrive with C4 raw capture and the DREAMCAST two-session TOC",
+  "payload": {
+    "hex": "../../build/spiraldrive/px-760a/payload/c4.hex",
+    "map": "../../build/spiraldrive/px-760a/payload/c4.map"
+  },
+  "vendor_specific": "SpiralDrive v1.0.0",
+  "patches": [
+    {
+      "offset": "0x1df2b7",
+      "symbol": "spiraldrive_c4_command_entry",
+      "size": 4,
+      "comment": "Route C4 commands to the custom handler"
+    },
+    {
+      "offset": "0x1df46b",
+      "value": "01",
+      "comment": "Use the D8 media-admission setting for C4"
+    },
+    {
+      "offset": "0xa178e",
+      "symbol": "process_c4_read_event",
+      "size": 3,
+      "comment": "Route the controller read event through the C4 capture handler"
+    },
+    {
+      "offset": "0x9dca9",
+      "value": "8a",
+      "comment": "Acquire the GD-ROM HD area as session 2 during a C4 DREAMCAST enable"
+    },
+    {
+      "offset": "0x9dcaa",
+      "symbol": "hd_session_two",
+      "size": 3
+    },
+    {
+      "offset": "0x9d4c3",
+      "symbol": "hd_speed_probe",
+      "size": 3,
+      "comment": "With the forced second session, limit the read speed to 8x in place of the outer-disc speed probe"
+    },
+    {
+      "offset": "0xa1271",
+      "value": "8a",
+      "comment": "With the forced second session, take the track number of an HD frame from the HD spiral"
+    },
+    {
+      "offset": "0xa1272",
+      "symbol": "hd_track_number",
+      "size": 3
+    },
+    {
+      "offset": "0xa116c",
+      "value": "8a",
+      "comment": "With the forced second session, take the frames per revolution at an HD frame from the HD spiral"
+    },
+    {
+      "offset": "0xa116d",
+      "symbol": "hd_frames_per_revolution",
+      "size": 3
+    },
+    {
+      "offset": "0xd76b8",
+      "symbol": "hd_inner_zone",
+      "size": 3,
+      "comment": "With the forced second session, keep absolute times from 95:00:00 positive in the position decoder"
+    }
+  ]
+}

@@ -17,6 +17,61 @@ typedef struct
     u16 c4_subq_slot;
 } FirmwareRawDescriptor;
 
+/* the raw descriptor ring lies in near RAM */
+typedef volatile FirmwareRawDescriptor near *FirmwareRawDescriptorPointer;
+typedef u16 FirmwareRawDescriptorAddress;
+
+/* stock entry of the idle coroutine 2, which leaves the raw read pipeline stopped */
+#define FIRMWARE_IDLE_COROUTINE2_ENTRY 0xf84a00
+/* stock entry of the drive state machine on coroutine 1, which runs disc recognition */
+#define FIRMWARE_DRIVE_STATE_COROUTINE1_ENTRY 0xf84f6a
+/* the raw transfer reads main data and C2 this far into the block of their cursor */
+#define FIRMWARE_RAW_MAIN_TRANSFER_OFFSET 0x110
+#define FIRMWARE_RAW_C2_TRANSFER_OFFSET 0x22
+/* controller buffer unused by stock read, recognition and C4 capture */
+#define FIRMWARE_UNUSED_BUFFER 0x1e0000ul
+
+/* drive behavior that shared code reaches through these hooks */
+/* the servo holds its lock, debounced by stock */
+#define FIRMWARE_SERVO_LOCKED ((firmware_radial_calibration_flags & 2) != 0)
+/* the active-low home sensor reports the pickup at or inward of it */
+#define FIRMWARE_PICKUP_AT_HOME (firmware_pickup_home_input == 0)
+/* the front end puts the wobble carrier on a sampled input, which Q_WOBBLE needs */
+#define FIRMWARE_WOBBLE_MONITOR_AVAILABLE 1
+/* stock selects C2 for a raw transfer from bit 1 of the raw read options */
+#define FIRMWARE_SELECT_RAW_C2()
+/* stock signals a running read on P3.0 and P3.1 */
+#define FIRMWARE_SHOW_READ_ACTIVE()                                                                                                                                                                    \
+    do                                                                                                                                                                                                 \
+    {                                                                                                                                                                                                  \
+        firmware_p3_rxd = 0;                                                                                                                                                                           \
+        firmware_p3_txd = 0;                                                                                                                                                                           \
+    } while(0)
+#define FIRMWARE_SHOW_READ_IDLE()                                                                                                                                                                      \
+    do                                                                                                                                                                                                 \
+    {                                                                                                                                                                                                  \
+        firmware_p3_rxd = 1;                                                                                                                                                                           \
+        firmware_p3_txd = 1;                                                                                                                                                                           \
+    } while(0)
+/* transfer component lengths are 16-bit */
+#define FIRMWARE_CLEAR_TRANSFER_LENGTH_HIGH()
+#define FIRMWARE_PREPARE_ATA_DATA_TRANSFER()
+/* the fine step of REWIND is a sled step, which lands within some seconds of its aim and needs no tracking */
+#define FIRMWARE_FINE_STEP_COUNTS_TRACKS 0
+/* start the host transfer of the queued components, whose completion counts the frame */
+#define FIRMWARE_START_COMPONENT_TRANSFER(byte_count)                                                                                                                                                  \
+    do                                                                                                                                                                                                 \
+    {                                                                                                                                                                                                  \
+        firmware_raw_transfer_block_length = (byte_count);                                                                                                                                             \
+        firmware_raw_host_transfer_active = 1;                                                                                                                                                         \
+        firmware_controller_port_800d = (u8)(byte_count);                                                                                                                                              \
+        firmware_controller_port_800e = (u8)((byte_count) >> 8);                                                                                                                                       \
+        firmware_controller_port_8056 = 0x50;                                                                                                                                                          \
+        firmware_controller_port_8022 = 0x80;                                                                                                                                                          \
+        firmware_controller_port_8051 = 2;                                                                                                                                                             \
+        firmware_controller_port_805e = 0x97;                                                                                                                                                          \
+    } while(0)
+
 extern bit firmware_unknown_bit_0001;
 extern bit firmware_raw_read_terminal;
 extern bit firmware_track_packet_mapping_active;
@@ -158,8 +213,8 @@ extern volatile u8 near spiraldrive_position_result;
 extern volatile u8 near spiraldrive_stream_wobble;
 /* timer tick at the start of the Q packet wait of a positioning request */
 extern volatile u8 near spiraldrive_position_q_tick;
-/* lead-in time of the last inward step with a Q packet as BCD minute, second and frame, 0xffffffff outside the lead-in */
-extern volatile u32 near spiraldrive_position_q_time;
+/* earliest lead-in time that the search of a REWIND for the first pits saw, in frames */
+extern volatile u32 near spiraldrive_rewind_first_time;
 /* capture restart state of the frame event */
 /* 1 from a frame whose subcode slot is out of step with its block until the capture is armed again */
 extern volatile u8 near spiraldrive_capture_sync_lost;

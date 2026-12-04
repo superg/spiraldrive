@@ -14,10 +14,11 @@ use std::{
 use crate::payload::Payload;
 
 const IMAGE_SIZE: usize = 0x80000;
+const EMERALD_IMAGE_SIZE: usize = 0x1f0000;
 
 struct ImageLayout {
     payload_base: Option<u32>,
-    vendor_specific: Option<usize>,
+    vendor_specific: &'static [usize],
     revisions: &'static [usize],
     checksum: usize,
     checksum_range: Range<usize>,
@@ -212,9 +213,14 @@ fn checksum(image: &[u8], layout: &ImageLayout) -> u16 {
 }
 
 fn validate_image(image: &[u8]) -> Result<ImageLayout> {
+    // PX-755A and PX-760A share one image that carries the identification of both drives
+    let emerald = image.len() == EMERALD_IMAGE_SIZE
+        && image.starts_with(b"PLEXTOR DVDR   PX-760A")
+        && image[0x30..].starts_with(b"PLEXTOR EMERALD")
+        && image[0x1affd0..].starts_with(b"PLEXTOR DVDR   PX-755A");
     ensure!(
-        image.len() == IMAGE_SIZE,
-        "firmware must be exactly 0x80000 bytes (512 KiB)"
+        emerald || image.len() == IMAGE_SIZE,
+        "firmware must be exactly 0x80000 bytes (512 KiB), or 0x1f0000 bytes for PX-755A/PX-760A"
     );
     let york = image.starts_with(b"PLEXTOR CD-R   PX-W4824A")
         && image[0x30..].starts_with(b"PLEXTOR YORK");
@@ -228,10 +234,20 @@ fn validate_image(image: &[u8]) -> Result<ImageLayout> {
         && image[0x10030..].starts_with(b"PLEXTOR OTTAWA");
     let munc = image[0x5bd20..].starts_with(b"PLEXTOR \0CD-R   PX-W8432T\0")
         && image[0x5ff1c..].starts_with(b"PLEXTOR MUNCHEN");
-    let layout = if york || mont {
+    let layout = if emerald {
+        ImageLayout {
+            payload_base: Some(0xe00000),
+            vendor_specific: &[0x1c, 0x1affec],
+            revisions: &[0x18, 0x1affe8],
+            checksum: 0x1efffe,
+            checksum_range: 0..0x1efffe,
+            checksum_bias: 0,
+            erased: &[],
+        }
+    } else if york || mont {
         ImageLayout {
             payload_base: Some(0xf80000),
-            vendor_specific: Some(0x1c),
+            vendor_specific: &[0x1c],
             revisions: &[0x18],
             checksum: 0x79ffe,
             checksum_range: 0..0x79ffe,
@@ -241,7 +257,7 @@ fn validate_image(image: &[u8]) -> Result<ImageLayout> {
     } else if winc || seat || otta {
         ImageLayout {
             payload_base: None,
-            vendor_specific: Some(0x1001c),
+            vendor_specific: &[0x1001c],
             revisions: &[0x10018],
             checksum: 0x77ffe,
             checksum_range: 0..0x77ffe,
@@ -251,7 +267,7 @@ fn validate_image(image: &[u8]) -> Result<ImageLayout> {
     } else if munc {
         ImageLayout {
             payload_base: None,
-            vendor_specific: None,
+            vendor_specific: &[],
             revisions: &[0x5b99a, 0x5bd3a],
             checksum: 0x5fffe,
             checksum_range: 0x10000..0x5fffe,
@@ -260,7 +276,7 @@ fn validate_image(image: &[u8]) -> Result<ImageLayout> {
         }
     } else {
         anyhow::bail!(
-            "unsupported firmware identification: expected PX-W4824A/YORK, PX-W5224A/MONT, PX-W2410A/WINCHES, PX-W1610A/SEATTLE, PX-W8432T/MUNCHEN, or PX-S88T/OTTAWA"
+            "unsupported firmware identification: expected PX-W4824A/YORK, PX-W5224A/MONT, PX-W2410A/WINCHES, PX-W1610A/SEATTLE, PX-W8432T/MUNCHEN, PX-S88T/OTTAWA, or PX-755A/PX-760A/EMERALD"
         );
     };
     for range in layout.erased {
@@ -302,7 +318,7 @@ pub fn patch_image(
     let mut reserved_ranges = layout.erased.to_vec();
     reserved_ranges.push(0..layout.checksum_range.start);
     reserved_ranges.push(layout.checksum..layout.checksum + 2);
-    reserved_ranges.push(layout.checksum_range.end..IMAGE_SIZE);
+    reserved_ranges.push(layout.checksum_range.end..original.len());
     reserved_ranges.extend(layout.revisions.iter().map(|&offset| offset..offset + 4));
 
     let mut writes: Vec<(usize, Vec<u8>)> = Vec::new();
@@ -353,12 +369,15 @@ pub fn patch_image(
         writes.push((patch.offset, value));
     }
     if let Some(text) = &description.vendor_specific {
-        let offset = layout
-            .vendor_specific
-            .context("vendor-specific inquiry field is not defined for this firmware layout")?;
+        ensure!(
+            !layout.vendor_specific.is_empty(),
+            "vendor-specific inquiry field is not defined for this firmware layout"
+        );
         let mut value = vec![b' '; 20];
         value[..text.len()].copy_from_slice(text.as_bytes());
-        writes.push((offset, value));
+        for &offset in layout.vendor_specific {
+            writes.push((offset, value.clone()));
+        }
     }
     let mut ranges = Vec::with_capacity(writes.len());
     for (start, value) in &writes {
@@ -594,6 +613,68 @@ mod tests {
             description.patches[0].offset = offset;
             assert!(patch_image(&original, &description, None).is_err());
         }
+    }
+
+    #[test]
+    fn emerald_updates_both_identifications_and_maps_payload_from_e00000() {
+        let mut original = vec![0xff; EMERALD_IMAGE_SIZE];
+        for (offset, text) in [
+            (0, &b"PLEXTOR DVDR   PX-760A  1.0708/18/07  15:10     "[..]),
+            (0x30, &b"PLEXTOR EMERALD 000"[..]),
+            (
+                0x1affd0,
+                &b"PLEXTOR DVDR   PX-755A  1.0808/18/07  15:10     "[..],
+            ),
+        ] {
+            original[offset..offset + text.len()].copy_from_slice(text);
+        }
+        let sum = original[..0x1efffe]
+            .iter()
+            .map(|&b| u32::from(b))
+            .sum::<u32>() as u16;
+        original[0x1efffe..].copy_from_slice(&sum.to_be_bytes());
+        let mut doc = document(
+            &original,
+            serde_json::json!([{"offset": "0x1df2b7", "symbol": "handler", "size": 4}]),
+        );
+        doc["revision"] = serde_json::json!("G108");
+        doc["vendor_specific"] = serde_json::json!("SpiralDrive v1.0.0");
+        let payload = Payload {
+            bytes: BTreeMap::from([(0xf30000, 0x42)]),
+            symbols: BTreeMap::from([("handler".into(), 0xf30000)]),
+        };
+        let parsed = description(&doc).unwrap();
+        let result = patch_image(&original, &parsed, Some(&payload)).unwrap();
+        assert_eq!(result.bytes.len(), EMERALD_IMAGE_SIZE);
+        assert_eq!(result.bytes[0x130000], 0x42);
+        assert_eq!(&result.bytes[0x1df2b7..0x1df2bb], &[0, 0xf3, 0, 0]);
+        for identification in [0, 0x1affd0] {
+            assert_eq!(
+                &result.bytes[identification..identification + 0x18],
+                &original[identification..identification + 0x18]
+            );
+            assert_eq!(
+                &result.bytes[identification + 0x18..identification + 0x1c],
+                b"G108"
+            );
+            assert_eq!(
+                &result.bytes[identification + 0x1c..identification + 0x30],
+                b"SpiralDrive v1.0.0  "
+            );
+        }
+        let expected = result.bytes[..0x1efffe]
+            .iter()
+            .map(|&b| u32::from(b))
+            .sum::<u32>() as u16;
+        assert_eq!(&result.bytes[0x1efffe..], &expected.to_be_bytes());
+        for address in [0xdfffff, 0xfefffe, 0xff0000] {
+            let payload = Payload {
+                bytes: BTreeMap::from([(address, 0x42)]),
+                symbols: BTreeMap::from([("handler".into(), address)]),
+            };
+            assert!(patch_image(&original, &parsed, Some(&payload)).is_err());
+        }
+        assert!(patch_image(&original[..IMAGE_SIZE], &parsed, Some(&payload)).is_err());
     }
 
     #[test]

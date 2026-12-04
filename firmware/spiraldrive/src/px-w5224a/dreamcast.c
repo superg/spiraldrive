@@ -39,11 +39,11 @@ void spiraldrive_run_dreamcast(u8 enable) reentrant
         firmware_acquisition_cancel_requested = 0;
         spiraldrive_restore_cd_radial_model();
         call_raw_range_reset_queue();
-        call_raw_range_initialize_coroutine2(0xf84a00);
+        call_raw_range_initialize_coroutine2(FIRMWARE_IDLE_COROUTINE2_ENTRY);
         /* with this stock flag the read-control coroutine publishes readiness without the medium changed unit attention */
         firmware_host_completion_flags |= 8;
         /* the stock recognition state restarts the media scheduler itself, its session hook reads this CDB */
-        call_raw_range_initialize_coroutine1(0xf84f6a);
+        call_raw_range_initialize_coroutine1(FIRMWARE_DRIVE_STATE_COROUTINE1_ENTRY);
         started = 0;
         for(;;)
         {

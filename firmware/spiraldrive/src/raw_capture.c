@@ -8,8 +8,8 @@
 /* which also puts the block being written this many ahead of the next descriptor */
 #define CAPTURE_WARMUP 4
 /* the transfer reads main data and C2 this far into the block of their cursor */
-#define MAIN_TRANSFER_OFFSET 0x110
-#define C2_TRANSFER_OFFSET 0x22
+#define MAIN_TRANSFER_OFFSET FIRMWARE_RAW_MAIN_TRANSFER_OFFSET
+#define C2_TRANSFER_OFFSET FIRMWARE_RAW_C2_TRANSFER_OFFSET
 /* a blank frame, zero main data with every C2 bit set, in the wobble ring, which a READ stream leaves unused */
 #define BLANK_MAIN SPIRALDRIVE_WOBBLE_RING
 #define BLANK_MAIN_SIZE (MAIN_TRANSFER_OFFSET + SPIRALDRIVE_C4_DATA_SIZE)
