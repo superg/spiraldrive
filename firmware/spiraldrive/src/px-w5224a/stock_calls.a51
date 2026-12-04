@@ -65,6 +65,7 @@ PUBLIC call_write_controller_parameter?
 PUBLIC call_restore_controller_monitor?
 PUBLIC call_acquire_q_packet?
 PUBLIC call_acquire_disc_read_position?
+PUBLIC call_stock_square_root?
 ; A near stock routine cannot be called from another bank, and A251 assembles LCALL to a constant address
 ; as a 16-bit call into the bank of the caller without a fixup. The routine therefore returns through a stock
 ; ERET of its own bank, which returns to the far caller. LCALL stores the low byte of its return address
@@ -213,4 +214,6 @@ call_restore_controller_monitor?: EJMP 0FCA75DH
 call_acquire_q_packet?: EJMP 0FC8EE4H
 ; AcquireDiscReadPosition moves to the target at RAM:000e3b and returns 1 in ACC, yields coroutine 1
 call_acquire_disc_read_position?: EJMP 0FC818BH
+; IntegerSquareRootU32 takes the value in DR4 and returns the root in WR6
+call_stock_square_root?: EJMP 0FEE6C4H
 END

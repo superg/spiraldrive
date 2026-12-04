@@ -4,10 +4,10 @@ SpiralDrive is custom optical drive firmware that gives the host direct control 
 
 This repository holds two separate things:
 
-- **SpiralDrive**, the custom firmware with its own operations, currently available for the PLEXTOR PX-W5224A
+- **SpiralDrive**, the custom firmware with its own operations, currently available for the PLEXTOR PX-W5224A, with a port for the PX-755A and PX-760A in progress
 - **Firmware fixes**, small standalone patches that correct or extend the stock firmware of other drives without adding SpiralDrive operations
 
-For now both cover PLEXTOR CD drives.
+For now both cover PLEXTOR drives.
 
 > [!NOTE]
 > The project is in active development. Operations, their parameters, and their behavior change between versions, and more operations and drives will be added.
@@ -25,6 +25,8 @@ SpiralDrive adds the vendor-specific SCSI command `C4` on top of the stock firmw
 | `Q_WOBBLE` | Returns the Q packet and the wobble envelope for every frame, which carries the PlayStation SCEx string |
 
 The capture operations never reposition, retry, or filter based on what is read. The host decides where to move and what to do with the data.
+
+The PX-755A (stock 1.08, revision G108) and PX-760A (stock 1.07, revision G107) port supports `SEEK`, `READ`, `REWIND` and `DREAMCAST` on CD media. `Q_WOBBLE` is not available there and reports ILLEGAL REQUEST.
 
 ## Firmware fixes
 
@@ -70,14 +72,14 @@ This writes `York_107_patched.bin` to the current directory.
 
 SpiralDrive is compiled code, and the PX-W5224A controller is an 80251. Building it requires [Keil C251](https://www.keil.com/c251/), a commercial compiler for Windows, in addition to CMake 3.21 or newer and Rust 1.85 or newer.
 
-Place the original firmware at `data/px-w5224a/MONT_104.bin`, then configure and build:
+Place the original firmware at `data/px-w5224a/MONT_104.bin`, `data/px-755a/ess_108.bin` and `data/px-760a/eme_107.bin`, then configure and build:
 
 ```console
-cmake -S firmware/px-w5224a/spiraldrive -B build/px-w5224a/spiraldrive
-cmake --build build/px-w5224a/spiraldrive --config Release
+cmake -S firmware/spiraldrive -B build/spiraldrive
+cmake --build build/spiraldrive --config Release
 ```
 
-The build compiles the firmware and the patcher and writes `build/px-w5224a/spiraldrive/MONT_104_patched.bin`. Keep the build directory as shown, because the patch description refers to the compiled files in it.
+The build compiles the firmware and the patcher and writes `build/spiraldrive/px-w5224a/MONT_104_patched.bin`, `build/spiraldrive/px-755a/ess_108_patched.bin` and `build/spiraldrive/px-760a/eme_107_patched.bin`. Keep the build directory as shown, because the patch description refers to the compiled files in it.
 
 Keil is expected in `C:/Keil_v5/C251`. For another installation add `-DKEIL_C251_ROOT=<path>` to the first command.
 

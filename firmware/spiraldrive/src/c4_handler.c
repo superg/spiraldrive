@@ -102,12 +102,31 @@ static u8 wait_for_seek_speed(u16 *elapsed) reentrant
 }
 
 
-#define SPIRALDRIVE_REWIND_APPROACH_STEP 200
-#define SPIRALDRIVE_REWIND_ESCAPE_STEP 100
+/* Red Book spiral in micrometers: 25 mm at absolute frame 0, 1.6 track pitch and 17.3 mm of track per frame at 1.3 m/s, */
+/* so the radius squared grows by the track area per frame over pi */
+#define SPIRALDRIVE_SPIRAL_RADIUS_SQUARED_AT_ZERO 625000000
+#define SPIRALDRIVE_SPIRAL_RADIUS_SQUARED_PER_FRAME 8811
+#define SPIRALDRIVE_SPIRAL_TRACKS(micrometers) ((u32)(micrometers) * 10 / 16)
+/* the radius squared of later frames exceeds 32 bits */
+#define SPIRALDRIVE_SPIRAL_FRAME_LIMIT 400000
+/* the lead-in of a compliant disc spans the radii from 23.0 to 25.0 mm, so the guided steps aim at this radius inside it */
+#define SPIRALDRIVE_REWIND_APPROACH_RADIUS 23600
+/* a guided step covers 7/8 of the distance, because the pitch and velocity of a disc differ by up to 14% */
+#define SPIRALDRIVE_REWIND_APPROACH_TRACKS(tracks) ((tracks) * 7 / 8)
+/* longest guided step, 8 mm, which stays outside the lead-in from every frame of a GD-ROM HD area, whose frames lie closer than the spiral above */
+#define SPIRALDRIVE_REWIND_APPROACH_LIMIT 5000
 #define SPIRALDRIVE_REWIND_PUSH_STEP 30
+/* a step covers about 270 frames of the lead-in, so a packet within this many frames of the earliest time seen lies next to it */
+#define SPIRALDRIVE_REWIND_FIRST_FRAMES 300
+#define SPIRALDRIVE_REWIND_CROSSINGS 2
+#define SPIRALDRIVE_REWIND_SLED_STALLS 4
+/* a lead-in holds about 50 steps, and the search returns over a few of them after a crossing */
+#define SPIRALDRIVE_REWIND_STEP_LIMIT 150
 #define SPIRALDRIVE_REWIND_RETREAT_STEP 8
 /* Q returns within two retreat steps while the servo holds */
 #define SPIRALDRIVE_REWIND_RETREAT_LIMIT 4
+/* sled step back into the lead-in after a step past the first track that the lock did not survive, a failed jump there runs on inward */
+#define SPIRALDRIVE_REWIND_RECOVER_STEP 500
 #define SPIRALDRIVE_REWIND_RESTART_LIMIT 2
 
 
@@ -164,7 +183,7 @@ static u8 start_movement(u8 moving, u16 *elapsed) reentrant
     /* replace the stock producer and position-holding worker before yielding during a raw move */
     firmware_read_command_active = 1;
     call_raw_range_reset_queue();
-    call_raw_range_initialize_coroutine2(0xf84a00);
+    call_raw_range_initialize_coroutine2(FIRMWARE_IDLE_COROUTINE2_ENTRY);
     /* wake the stopped controller for movement, while SEEK(0) leaves standby intact */
     if((firmware_media_state == 0 && moving != 0) || ((firmware_media_state == 2 || firmware_media_state == 3) && firmware_controller_channel1_value != 0 && firmware_controller_channel2_value != 0))
     {
@@ -194,9 +213,137 @@ static void finish_command(void) reentrant
 }
 
 
+static u32 frames_from_bcd(volatile u8 near *time) reentrant
+{
+    return (u32)((time[0] >> 4) * 10 + (time[0] & 15)) * 4500 + ((time[1] >> 4) * 10 + (time[1] & 15)) * 75 + (time[2] >> 4) * 10 + (time[2] & 15);
+}
+
+
+/* wait for a position packet and return 1 with it, about one packet in a hundred carries the catalog number or ISRC instead */
+static u8 acquire_position(u16 *elapsed) reentrant
+{
+    u8 packet;
+
+    for(packet = 0; packet < 3; ++packet)
+    {
+        if(run_position_request(SPIRALDRIVE_POSITION_Q, 0, 0, elapsed) == 0)
+            return 0;
+        if((firmware_captured_q_packet[0] & 0x0f) == 1)
+            return 1;
+    }
+    return 0;
+}
+
+
+/* 1 for a packet of the first lead-in, whose time counts up in BCD from a start of its own, the lead-in of a GD-ROM HD area counts in minutes F0 and F1 */
+static u8 in_first_lead_in(void) reentrant
+{
+    return firmware_captured_q_packet[1] == 0 && (firmware_captured_q_packet[3] & 0xf0) <= 0x90 && (firmware_captured_q_packet[3] & 0x0f) <= 9;
+}
+
+
+/* tracks of an inward sled step from the position packet into the lead-in, 0 inside it, where the time of the packets tells no distance */
+static u16 approach_tracks(void) reentrant
+{
+    u32 frames;
+    u32 tracks;
+    u16 radius;
+
+    if(firmware_captured_q_packet[1] == 0)
+        return in_first_lead_in() != 0 ? 0 : SPIRALDRIVE_REWIND_APPROACH_LIMIT;
+    frames = frames_from_bcd(firmware_captured_q_packet + 7);
+    if(frames > SPIRALDRIVE_SPIRAL_FRAME_LIMIT)
+        frames = SPIRALDRIVE_SPIRAL_FRAME_LIMIT;
+    radius = call_stock_square_root(SPIRALDRIVE_SPIRAL_RADIUS_SQUARED_AT_ZERO + frames * SPIRALDRIVE_SPIRAL_RADIUS_SQUARED_PER_FRAME);
+    tracks = SPIRALDRIVE_REWIND_APPROACH_TRACKS(SPIRALDRIVE_SPIRAL_TRACKS(radius - SPIRALDRIVE_REWIND_APPROACH_RADIUS));
+    return tracks > SPIRALDRIVE_REWIND_APPROACH_LIMIT ? SPIRALDRIVE_REWIND_APPROACH_LIMIT : (u16)tracks;
+}
+
+
+typedef enum
+{
+    /* the pickup is at the first pits found */
+    SEARCH_DONE,
+    /* a step ended without a packet */
+    SEARCH_LOST,
+    /* the packets left the first lead-in, as from the lead-in of a later session */
+    SEARCH_LEFT
+} SearchResult;
+
+
+/* step in from a packet of the first lead-in toward the first pits, where a step past the first track loses tracking and the servo locks */
+/* again on a later track or not at all, and each new lock risks the servo */
+/* counted jumps land on their track, so the search returns to the earliest time seen after such a crossing, and because a single place */
+/* inside the lead-in loses tracking the same way, the second crossing at the same time confirms the first track, counted in *crossings */
+/* sled steps land within some seconds of their aim, so several of them in a row without an earlier time end the search */
+static u8 search_first_pits(u8 *crossings, u8 *steps, u16 *elapsed) reentrant
+{
+    u32 previous = 0xffffffff;
+    u8 at_first = 0;
+    u8 late = 0;
+    u8 stalls = 0;
+
+    for(;;)
+    {
+        u32 time = frames_from_bcd(firmware_captured_q_packet + 3);
+        u8 result;
+
+        if(time < spiraldrive_rewind_first_time)
+        {
+            spiraldrive_rewind_first_time = time;
+            *crossings = 0;
+            stalls = 0;
+            at_first = 1;
+        }
+        else if(FIRMWARE_FINE_STEP_COUNTS_TRACKS == 0)
+        {
+            if(++stalls == SPIRALDRIVE_REWIND_SLED_STALLS)
+                return SEARCH_DONE;
+        }
+        else if(time <= spiraldrive_rewind_first_time + SPIRALDRIVE_REWIND_FIRST_FRAMES)
+        {
+            /* next to the earliest time, also when a step from there did not move twice in a row */
+            if(*crossings == SPIRALDRIVE_REWIND_CROSSINGS || (at_first != 0 && ++stalls == 2))
+                return SEARCH_DONE;
+            at_first = 1;
+        }
+        else
+        {
+            /* a step from the earliest time landed on a later track, the steps after it return there unless they no longer move */
+            if(at_first != 0)
+            {
+                ++*crossings;
+                stalls = 0;
+            }
+            else if(time < previous)
+                stalls = 0;
+            else if(++stalls == 3)
+                return SEARCH_DONE;
+            at_first = 0;
+        }
+        /* packets that come late twice in a row mark the innermost tracks, where every step loses tracking, */
+        /* and a search that does not settle ends where it is */
+        if(late == 2 || ++*steps == SPIRALDRIVE_REWIND_STEP_LIMIT)
+            return SEARCH_DONE;
+        previous = time;
+
+        result = run_position_request(SPIRALDRIVE_POSITION_STEP_Q, 1, SPIRALDRIVE_REWIND_PUSH_STEP, elapsed);
+        late = result == SPIRALDRIVE_POSITION_LATE_Q ? late + 1 : 0;
+        if(result != 0 && (firmware_captured_q_packet[0] & 0x0f) != 1)
+            result = acquire_position(elapsed);
+        if(firmware_sense_key != 0 || result == 0)
+            return SEARCH_LOST;
+        if(in_first_lead_in() == 0)
+            return SEARCH_LEFT;
+    }
+}
+
+
 static void rewind_pickup(u16 *elapsed) reentrant
 {
     u8 restarts = 0;
+    u8 crossings = 0;
+    u8 steps = 0;
 
     if(firmware_media_mode != 0)
     {
@@ -217,51 +364,61 @@ static void rewind_pickup(u16 *elapsed) reentrant
         return;
     }
 
+    spiraldrive_rewind_first_time = 0xffffffff;
     for(;;)
     {
-        u8 result = 1;
-        u8 late = 0;
+        u8 result = 0;
         u8 retreats = 0;
 
         /* stock acquires a position packet between a speed change and a move, and sled steps taken right after the change lose the servo lock, */
-        /* without RAM:0011ef bit 1 the stock wait fails at once and sets bit 2 */
-        if(restarts == 0 && (firmware_radial_calibration_flags & 2) != 0)
-            run_position_request(SPIRALDRIVE_POSITION_Q, 0, 0, elapsed);
-        /* chained controller jumps overrun and lose the servo lock, so the sled steps to the sensor like the stock long moves */
-        while(firmware_sense_key == 0 && firmware_pickup_home_input != 0)
-            run_position_request(SPIRALDRIVE_POSITION_PUSH, 1, SPIRALDRIVE_REWIND_APPROACH_STEP, elapsed);
-        /* start the search for the first pits at the outer edge of the sensor */
-        while(firmware_sense_key == 0 && firmware_pickup_home_input == 0)
-            run_position_request(SPIRALDRIVE_POSITION_PUSH, 0, SPIRALDRIVE_REWIND_ESCAPE_STEP, elapsed);
-        /* a servo without lock (RAM:0180f8 bit 0 clear) stays that way under C4 and fails every Q wait at once, so restart it here over the pits */
-        if(restarts != 0 || (firmware_controller_port_80f8 & 1) == 0)
-        {
-            run_position_request(SPIRALDRIVE_POSITION_RESTART, 0, 0, elapsed);
-            if((firmware_radial_calibration_flags & 2) != 0)
-                run_position_request(SPIRALDRIVE_POSITION_Q, 0, 0, elapsed);
-        }
-        /* the first lead-in pits lie at the sensor or inward of it, so step in until Q is lost, comes late twice in a row or shows no earlier lead-in time, */
-        /* because at the innermost tracks every step loses tracking and each new lock risks the servo */
-        spiraldrive_position_q_time = 0xffffffff;
-        while(firmware_sense_key == 0 && result != 0 && result != SPIRALDRIVE_POSITION_STALLED_Q && late < 2)
-        {
-            result = run_position_request(SPIRALDRIVE_POSITION_PUSH_Q, 1, SPIRALDRIVE_REWIND_PUSH_STEP, elapsed);
-            late = result == SPIRALDRIVE_POSITION_LATE_Q ? late + 1 : 0;
-        }
-        /* after a lost Q step back out until it returns */
-        while(firmware_sense_key == 0 && result == 0 && retreats < SPIRALDRIVE_REWIND_RETREAT_LIMIT)
-        {
-            result = run_position_request(SPIRALDRIVE_POSITION_PUSH_Q, 0, SPIRALDRIVE_REWIND_RETREAT_STEP, elapsed);
-            ++retreats;
-        }
-        if(firmware_sense_key != 0 || result != 0)
+        /* a servo without lock stays that way under C4 and fails every packet wait at once */
+        if(FIRMWARE_SERVO_LOCKED)
+            result = acquire_position(elapsed);
+        if(firmware_sense_key != 0)
             return;
+        if(result != 0)
+        {
+            u16 tracks = approach_tracks();
+
+            /* sled steps guided by the absolute time of the packet lead into the lead-in from anywhere, chained controller jumps overrun and lose the servo lock */
+            if(tracks != 0)
+            {
+                run_position_request(SPIRALDRIVE_POSITION_PUSH, 1, tracks, elapsed);
+                if(firmware_sense_key != 0)
+                    return;
+                continue;
+            }
+            result = search_first_pits(&crossings, &steps, elapsed);
+            if(firmware_sense_key != 0 || result == SEARCH_DONE)
+                return;
+            if(result == SEARCH_LEFT)
+                continue;
+            /* a step that ends without a packet went past the first track, sled steps back out bring Q back, counted jumps need tracking */
+            crossings = SPIRALDRIVE_REWIND_CROSSINGS;
+            result = 0;
+            while(FIRMWARE_FINE_STEP_COUNTS_TRACKS == 0 && firmware_sense_key == 0 && result == 0 && retreats < SPIRALDRIVE_REWIND_RETREAT_LIMIT)
+            {
+                result = run_position_request(SPIRALDRIVE_POSITION_PUSH_Q, 0, SPIRALDRIVE_REWIND_RETREAT_STEP, elapsed);
+                ++retreats;
+            }
+            if(firmware_sense_key != 0 || result != 0)
+                return;
+            /* a sled step needs no tracking and ends with the servo closed, and the search returns from there to the earliest time */
+            if(run_position_request(SPIRALDRIVE_POSITION_PUSH_Q, 0, SPIRALDRIVE_REWIND_RECOVER_STEP, elapsed) != 0)
+                continue;
+            if(firmware_sense_key != 0)
+                return;
+        }
         if(restarts == SPIRALDRIVE_REWIND_RESTART_LIMIT)
         {
             call_stock_set_sense(SPIRALDRIVE_SENSE_HARDWARE_ERROR, SPIRALDRIVE_ASC_TRACK_FOLLOWING_ERROR);
             return;
         }
-        /* the servo lost its lock or does not lock again, so the next pass restarts it */
+        /* the servo lost its lock or finds no packet, so it restarts where the pickup is, and after the stock home when that did not help */
+        run_position_request(restarts == 0 ? SPIRALDRIVE_POSITION_RESTART : SPIRALDRIVE_POSITION_HOME, 0, 0, elapsed);
+        /* a restart away from the pits leaves its sense, and the home moves to them */
+        if(restarts == 0 && firmware_sense_key == SPIRALDRIVE_SENSE_HARDWARE_ERROR)
+            call_stock_no_sense();
         ++restarts;
     }
 }
@@ -281,7 +438,7 @@ void handle_scsi_opcode_c4(void) reentrant
                 u16 magnitude = (u16)(cdb->value < 0 ? -cdb->value : cdb->value);
 
                 /* controller jumps fail inward of the sensor and need tracking, which is absent past the groove start, so a move that starts there steps the sled */
-                if(firmware_pickup_home_input == 0)
+                if(FIRMWARE_PICKUP_AT_HOME)
                     run_position_request(SPIRALDRIVE_POSITION_PUSH, cdb->value < 0, magnitude, &elapsed);
                 else
                     spiraldrive_move_pickup(magnitude, cdb->value < 0);
@@ -289,7 +446,7 @@ void handle_scsi_opcode_c4(void) reentrant
             finish_command();
             return;
         }
-        if((cdb->operation == SPIRALDRIVE_OPERATION_READ || cdb->operation == SPIRALDRIVE_OPERATION_Q_WOBBLE) && cdb->timeout_ms != 0 && cdb->value > 0)
+        if((cdb->operation == SPIRALDRIVE_OPERATION_READ || (FIRMWARE_WOBBLE_MONITOR_AVAILABLE && cdb->operation == SPIRALDRIVE_OPERATION_Q_WOBBLE)) && cdb->timeout_ms != 0 && cdb->value > 0)
         {
             u8 wobble = cdb->operation == SPIRALDRIVE_OPERATION_Q_WOBBLE;
 
@@ -308,6 +465,7 @@ void handle_scsi_opcode_c4(void) reentrant
             if(firmware_read_cd_mode != 0 || (firmware_raw_read_options & SPIRALDRIVE_C4_STREAM_MARKER) == 0)
                 firmware_raw_read_state = 7;
             firmware_raw_read_options = 2 | SPIRALDRIVE_C4_STREAM_MARKER;
+            FIRMWARE_SELECT_RAW_C2();
             firmware_read_cd_mode = 0;
             firmware_read_lead_in = 0;
             firmware_raw_event7_transfer_enabled = 0;

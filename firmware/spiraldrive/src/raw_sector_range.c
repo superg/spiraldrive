@@ -24,6 +24,7 @@ static void append_c4_transfer_component(u32 address, u16 byte_count) reentrant
 {
     firmware_controller_port_800d = (u8)byte_count;
     firmware_controller_port_800e = (u8)(byte_count >> 8);
+    FIRMWARE_CLEAR_TRANSFER_LENGTH_HIGH();
     firmware_controller_port_8010 = (u8)address;
     firmware_controller_port_8011 = (u8)(address >> 8);
     firmware_controller_port_8012 = (u8)(address >> 16);
@@ -32,7 +33,7 @@ static void append_c4_transfer_component(u32 address, u16 byte_count) reentrant
 
 static u8 poll_c4_host_transfer(void) reentrant
 {
-    volatile FirmwareRawDescriptor near *descriptor;
+    FirmwareRawDescriptorPointer descriptor;
     u32 q_address;
 
     /* retain stock abort and producer-error handling */
@@ -52,7 +53,7 @@ static u8 poll_c4_host_transfer(void) reentrant
         call_start_raw_batch_transfer();
     else
     {
-        descriptor = (volatile FirmwareRawDescriptor near *)(u16)firmware_raw_descriptor_ring_base + firmware_raw_secondary_cursor;
+        descriptor = (FirmwareRawDescriptorPointer)(FirmwareRawDescriptorAddress)firmware_raw_descriptor_ring_base + firmware_raw_secondary_cursor;
         if(descriptor->c4_subq_slot == 0xffff)
             q_address = firmware_raw_subcode_buffer_base + firmware_raw_ring_size * SPIRALDRIVE_C4_SUB_SIZE;
         else
@@ -60,20 +61,14 @@ static u8 poll_c4_host_transfer(void) reentrant
             q_address = firmware_raw_q_buffer_base + (u32)descriptor->c4_subq_slot * 16;
 
         /* the unmodified Q packet and the wobble record, started like the stock transfer */
+        FIRMWARE_PREPARE_ATA_DATA_TRANSFER();
         call_configure_ata_data_transfer_status();
         firmware_controller_port_801f = 0;
         firmware_controller_port_8021 = 0;
         firmware_controller_port_8020 = 0x82;
         append_c4_transfer_component(q_address, SPIRALDRIVE_C4_SUBQ_SIZE);
         append_c4_transfer_component(SPIRALDRIVE_WOBBLE_RING + (u32)((u16)descriptor->firmware_sequence & firmware_raw_ring_mask) * SPIRALDRIVE_C4_WBL_SIZE, SPIRALDRIVE_C4_WBL_SIZE);
-        firmware_raw_transfer_block_length = SPIRALDRIVE_C4_Q_WOBBLE_FRAME_SIZE;
-        firmware_raw_host_transfer_active = 1;
-        firmware_controller_port_800d = (u8)SPIRALDRIVE_C4_Q_WOBBLE_FRAME_SIZE;
-        firmware_controller_port_800e = (u8)(SPIRALDRIVE_C4_Q_WOBBLE_FRAME_SIZE >> 8);
-        firmware_controller_port_8056 = 0x50;
-        firmware_controller_port_8022 = 0x80;
-        firmware_controller_port_8051 = 2;
-        firmware_controller_port_805e = 0x97;
+        FIRMWARE_START_COMPONENT_TRANSFER(SPIRALDRIVE_C4_Q_WOBBLE_FRAME_SIZE);
     }
     while(firmware_raw_host_transfer_active != 0 && (firmware_host_completion_flags & 0x10) == 0 && firmware_sense_key == 0)
         call_stock_yield0();
@@ -120,8 +115,7 @@ void spiraldrive_execute_raw_sector_read_range(u32 frame_count, u16 timeout_ms) 
     firmware_raw_read_sequence_state = 0;
 
     firmware_raw_read_phase = 0;
-    firmware_p3_rxd = 0;
-    firmware_p3_txd = 0;
+    FIRMWARE_SHOW_READ_ACTIVE();
     firmware_read_requested_count = frame_count;
     call_raw_range_update_progress();
     firmware_track_packet_mapping_active = 0;
@@ -211,8 +205,7 @@ void spiraldrive_execute_raw_sector_read_range(u32 frame_count, u16 timeout_ms) 
 
     firmware_read_cd_alternate_length = 0;
     firmware_raw_read_phase = 4;
-    firmware_p3_rxd = 1;
-    firmware_p3_txd = 1;
+    FIRMWARE_SHOW_READ_IDLE();
     /* the host learns no transfer length from CHECK CONDITION, so a command that transferred frames ends GOOD, */
     /* short when the stream stalled or the stopped buffer drained, and the next command reports that condition */
     if((status == SPIRALDRIVE_C4_POLL_COMPLETE || status == SPIRALDRIVE_C4_POLL_TIMEOUT) && firmware_read_completed_count != 0 && firmware_sense_key == 0)
@@ -226,5 +219,5 @@ void spiraldrive_execute_raw_sector_read_range(u32 frame_count, u16 timeout_ms) 
     /* keep the stock idle coroutine but skip stock recovery request 5, which can reposition the pickup after a failed descriptor */
     report_read_failure(status);
     call_raw_range_reset_queue();
-    call_raw_range_initialize_coroutine2(0xf84a00);
+    call_raw_range_initialize_coroutine2(FIRMWARE_IDLE_COROUTINE2_ENTRY);
 }

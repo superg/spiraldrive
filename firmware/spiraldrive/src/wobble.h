@@ -8,8 +8,8 @@
 /* wobble envelope samples per frame, slot N covers the Nth 24th of the time between two frame events */
 #define SPIRALDRIVE_WOBBLE_SLOTS 24
 
-/* controller buffer unused by stock read, recognition and C4 capture, one record of envelope slots per raw ring slot */
-#define SPIRALDRIVE_WOBBLE_RING 0x1e0000ul
+/* one record of envelope slots per raw ring slot */
+#define SPIRALDRIVE_WOBBLE_RING FIRMWARE_UNUSED_BUFFER
 
 /* select the wobble monitor, start the sampler and restart the frame clock */
 void start_wobble_capture(void) reentrant;

@@ -47,19 +47,23 @@ See [york-107.json](../../firmware/px-w4824a/york-107.json) for an example.
 
 Validates the input hash, checksum, patch bounds, and overlaps.
 Current image validation accepts 512-KiB PX-S88T/OTTAWA, PX-W8432T/MUNCHEN,
-PX-W1610A/SEATTLE, PX-W2410A/WINCHES, PX-W4824A/YORK, and PX-W5224A/MONT images.
+PX-W1610A/SEATTLE, PX-W2410A/WINCHES, PX-W4824A/YORK, and PX-W5224A/MONT images,
+and the 1984-KiB EMERALD image shared by the PX-755A and PX-760A. That image
+carries the identification of both drives, and both receive the revision and
+the inquiry text.
 Revision and checksum fields are managed automatically. Recovery and padding
 regions are preserved.
 
 An optional `payload` object supplies paths to compiled Intel HEX and Keil map
 files. Paths resolve relative to the JSON file. HEX addresses map into the known
-PX-W4824A/PX-W5224A image layout beginning at `0xf80000`. Sparse records preserve
+PX-W4824A/PX-W5224A image layout beginning at `0xf80000` and the PX-755A/PX-760A
+layout beginning at `0xe00000`. Sparse records preserve
 the stock bytes between payload sections. Payload destinations must contain `ff`.
 
 ```json
 "payload": {
-  "hex": "../../build/px-w5224a/spiraldrive/payload/c4.hex",
-  "map": "../../build/px-w5224a/spiraldrive/payload/c4.map"
+  "hex": "../../build/spiraldrive/px-w5224a/payload/c4.hex",
+  "map": "../../build/spiraldrive/px-w5224a/payload/c4.map"
 }
 ```
 

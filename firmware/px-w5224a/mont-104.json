@@ -3,8 +3,8 @@
   "revision": "G104",
   "comment": "PX-W5224A MONT 1.04 SpiralDrive with C4 raw capture and the DREAMCAST two-session TOC",
   "payload": {
-    "hex": "../../build/px-w5224a/spiraldrive/payload/c4.hex",
-    "map": "../../build/px-w5224a/spiraldrive/payload/c4.map"
+    "hex": "../../build/spiraldrive/px-w5224a/payload/c4.hex",
+    "map": "../../build/spiraldrive/px-w5224a/payload/c4.map"
   },
   "vendor_specific": "SpiralDrive v1.0.0",
   "patches": [

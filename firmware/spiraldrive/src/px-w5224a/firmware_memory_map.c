@@ -140,7 +140,7 @@ volatile u16 near spiraldrive_position_magnitude _at_ 0x16d6;
 volatile u8 near spiraldrive_position_result _at_ 0x16d8;
 volatile u8 near spiraldrive_stream_wobble _at_ 0x16d9;
 volatile u8 near spiraldrive_position_q_tick _at_ 0x16da;
-volatile u32 near spiraldrive_position_q_time _at_ 0x16dc;
+volatile u32 near spiraldrive_rewind_first_time _at_ 0x16dc;
 volatile u8 near spiraldrive_capture_sync_lost _at_ 0x16e0;
 volatile u8 near spiraldrive_capture_restarted _at_ 0x16e1;
 volatile u16 near spiraldrive_capture_block _at_ 0x16e2;

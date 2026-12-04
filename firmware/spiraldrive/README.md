@@ -1,4 +1,4 @@
-# SpiralDrive PX-W5224A
+# SpiralDrive
 
 Custom PX-W5224A firmware based on stock MONT 1.04, adding the C4 raw capture,
 movement and DREAMCAST commands. Until DREAMCAST is enabled, disc recognition,
@@ -19,13 +19,18 @@ C4 DREAMCAST disable reruns stock recognition and returns to the one-session
 TOC. A disc change or drive reset also ends the enabled state.
 
 C4 REWIND moves the pickup to the earliest readable point and returns without
-data. On pressed media these are the innermost lead-in tracks, which lie
-at or inward of the home sensor. After a Q packet confirms the movement speed, the
-sled steps inward to the sensor and back out to its edge, then inward until
-Q packets stop, come late twice in a row or show no earlier lead-in time,
-and back outward after a stop until they return. Late packets and lead-in
-times that stop falling mark the innermost tracks, where every step loses
-tracking. A servo that lost its lock is restarted at the sensor edge.
+data. The algorithm is the same on all drives and uses no home sensor. On
+pressed media these are the first lead-in tracks. After a Q packet confirms the
+movement speed, sled steps computed from the absolute time of the packet lead
+into the lead-in, also from the HD area of a GD-ROM. Fine steps of 30 tracks
+then search inward while the lead-in time falls, as sled steps on the
+PX-W5224A and as counted jumps on the PX-755A and PX-760A. A step past the
+first track loses tracking and the servo locks again on a later track. With
+counted jumps the search returns to the earliest lead-in time it saw and ends
+within about 5 s of the first track. With sled steps it ends after four steps
+without an earlier time or two late packets, within about 30 s of the first
+track. After a step without a packet a sled step back out brings Q back, and
+a servo that lost its lock is restarted, then homed with the stock stop.
 On CD-R and CD-RW it is the ATIP address 45 s before the lead-in
 start, ahead of the power calibration area, reached with one stock position
 acquisition in the ATIP operating mode, which starts at home after a stop
@@ -87,26 +92,31 @@ The Q_WOBBLE CDB is `c4 05 TT TT NN NN NN NN 00 00 00 00` with the stall
 timeout `TT TT` in milliseconds and the frame count `NN NN NN NN`, like READ
 (`c4 02`).
 
-The Keil C251 build produces `payload/c4.hex` and `payload/c4.map`.
+The Keil C251 build produces `px-w5224a/payload/c4.hex` and `c4.map`.
 The Rust `fwpatch-plextor` tool packages them using the static
-[mont-104.json](../mont-104.json) definition, which owns the `G104` revision,
+[mont-104.json](../px-w5224a/mont-104.json) definition, which owns the `G104` revision,
 inquiry text, input paths, and stock-firmware patches.
 
 With Keil C251, CMake 3.21 or newer, and Rust edition 2024 support installed, run
 from the repository root:
 
 ```sh
-cmake -S firmware/px-w5224a/spiraldrive -B build/px-w5224a/spiraldrive
-cmake --build build/px-w5224a/spiraldrive --config Release
+cmake -S firmware/spiraldrive -B build/spiraldrive
+cmake --build build/spiraldrive --config Release
 ```
 
 Keil defaults to `C:/Keil_v5/C251`. Configure `KEIL_C251_ROOT` for another
-installation. Stock firmware belongs at `data/px-w5224a/MONT_104.bin`, configurable
-through `SPIRALDRIVE_ORIGINAL_FIRMWARE`.
+installation. Stock firmware belongs at `data/px-w5224a/MONT_104.bin`.
 
 The default build compiles the payload and Rust patcher, then writes
-`build/px-w5224a/spiraldrive/MONT_104_patched.bin`. The JSON paths are relative to
+`build/spiraldrive/px-w5224a/MONT_104_patched.bin`. The JSON paths are relative to
 the definition file. Update them when changing the payload output directory.
+
+The sources in `src/` are shared by all drive models. `src/px-w5224a/` holds the
+memory map, stock call bridges, hook assembly and link ranges of this drive.
+`src/px-760a/` holds those of the PX-755A and PX-760A, whose stock images are
+identical. Its payload is packaged twice, with [ess-108.json](../px-755a/ess-108.json)
+as revision G108 and with [eme-107.json](../px-760a/eme-107.json) as revision G107.
 
 The DREAMCAST CDB is `c4 03 00 00 00 00 00 VV 00 00 00 00` without a data
 phase, where `VV` is `01` to enable and `00` to disable. The command returns
@@ -130,3 +140,26 @@ For a GD-ROM, enable DREAMCAST, dump both sessions with D8 at `--speed=4`, then
 disable. The HD session starts at LBA 45000 with track 3. The first HD pregap
 sector that reads is about LBA 44866. Use a drive database entry for PX-W5224A
 G104 or the existing Plextor/D8 configuration overrides.
+
+On the PX-755A and PX-760A the stock seek positions in the HD area once it
+knows the HD geometry, so DREAMCAST leaves all positioning to stock code.
+Enable reruns stock disc recognition and forces a second session whose program
+area starts at absolute frame 45000. The stock next-session code acquires it
+and reads its lead-in TOC. With that session in the TOC, absolute frames from
+42000 on take their radius from the HD spiral of the Sega specification,
+31.5 mm at frame 45000 and 58.0 mm at frame 549300, in the stock track number,
+the stock frames per revolution at 0.965 m/s, and the stock radius estimate of
+each absolute minute. A sled move then lands within about 0.1 mm of its target
+in either area and between them. Absolute times from 95:00:00 stay positive,
+which stock otherwise takes as negative near the start of a disc. A read speed
+limit of 8x replaces the stock outer-disc speed probe, which gives about 580
+frames per second over the whole HD area, and disable puts back the limit of
+the disc. Enable takes about 12 s and disable about 11 s, with the sense codes
+of the table above. About one enable in eight takes 17 to 22 s, because a move
+at the HD area start stalls and stock recovers from it. Stock ends the search
+for a session on pressed media after the first such recovery, so the command
+handler holds the stock flag of that search clear during an enable. An inward
+seek that starts near the end of the HD area takes up to 2.5 s, because the
+drive often stops such sled moves short and stock repeats them, and about one
+in five seeks from the last HD sectors to LBA 0 took 11 to 14 s for a stock
+recovery. Dump with `--speed=8` or lower.
